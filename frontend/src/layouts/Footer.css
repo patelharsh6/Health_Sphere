@@ -57,34 +57,6 @@
   margin-bottom: 20px;
 }
 
-.trust-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  background-color: #f0fdf4;
-  color: #15803d;
-  padding: 6px 12px;
-  border-radius: 20px;
-  font-size: 12px;
-  font-weight: 600;
-  margin-bottom: 25px;
-  border: 1px solid #bbf7d0;
-}
-
-.social-links {
-  display: flex;
-  gap: 15px;
-}
-
-.social-links a {
-  color: var(--footer-text);
-  transition: color 0.2s;
-}
-
-.social-links a:hover {
-  color: var(--primary);
-}
-
 /* Links Wrapper (Grid) */
 .footer-links-wrapper {
   flex: 3;
@@ -124,57 +96,11 @@
   padding-left: 3px; /* Subtle movement */
 }
 
-/* Accordion Icon (Mobile Only) */
-.accordion-icon {
-  display: none;
-}
-
-/* =========================================
-   3. MIDDLE SECTION (Contact)
-   ========================================= */
-.footer-middle {
-  padding: 20px 0;
-  border-top: 1px solid var(--border-light);
-  border-bottom: 1px solid var(--border-light);
-  margin-bottom: 30px;
-}
-
-.contact-row {
-  display: flex;
-  justify-content: center;
-  gap: 40px;
-  flex-wrap: wrap;
-}
-
-.contact-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--footer-text);
-  font-size: 13px;
-  font-weight: 500;
-}
-
-/* =========================================
-   4. BOTTOM SECTION (Disclaimer + Copyright)
-   ========================================= */
-.disclaimer-box {
-  background-color: #fff1f2;
-  color: #be123c;
-  padding: 15px;
-  border-radius: 8px;
-  font-size: 12px;
-  line-height: 1.5;
-  margin-bottom: 30px;
-  border: 1px solid #fecdd3;
-  text-align: center;
-}
-
 .copyright-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  color: #94a3b8;
+  color: #475569;
   font-size: 12px;
 }
 
@@ -221,16 +147,6 @@
     cursor: pointer;
   }
 
-  .column-header h3 {
-    margin: 0;
-    font-size: 15px;
-  }
-
-  .accordion-icon {
-    display: block; /* Show chevron on mobile */
-    color: var(--footer-text);
-  }
-
   /* Hide list by default on mobile */
   .link-list {
     display: none; 
@@ -247,12 +163,6 @@
     color: var(--primary);
   }
 
-  .contact-row {
-    flex-direction: column;
-    gap: 15px;
-    align-items: center; /* Center align contacts */
-  }
-
   .copyright-row {
     flex-direction: column;
     gap: 10px;
@@ -263,4 +173,26 @@
 @keyframes slideDown {
   from { opacity: 0; transform: translateY(-10px); }
   to { opacity: 1; transform: translateY(0); }
+}
+.footer .footer-brand { min-width: min(260px,100%); }
+.footer .brand-logo { text-decoration: none; }
+.footer .support-email, .footer .bottom-links :is(a,button) {
+  display: inline-flex; gap: 6px; align-items: center; color: #0f766e; font-size: 14px;
+  background: transparent; border: none; cursor: pointer; text-decoration: none; overflow-wrap: anywhere;
+}
+.footer .footer-note { padding: 18px 0; border-top: 1px solid #e2e8f0; font-size: 13px; line-height: 1.6; color: #475569; }
+.footer .column-header { display: none; }
+.footer .link-list a { color: #475569; }
+.footer .link-list a:hover { color: #0f766e; }
+.hs-sitemap { padding: 110px 22px 72px; max-width: 1160px; margin: auto; }
+.hs-sitemap h1 { margin: 16px 0; }
+.hs-sitemap input { width: min(100%,420px); font: inherit; padding: 12px; border: 1px solid #94a3b8; border-radius: 10px; }
+.hs-sitemap > div { display: grid; gap: 22px; grid-template-columns: repeat(auto-fit,minmax(min(100%,230px),1fr)); }
+.hs-sitemap h2 { margin: 28px 0 10px; font-size: 18px; }
+.hs-sitemap a { display: block; padding: 8px 0; color: #0f766e; }
+@media (max-width: 768px) {
+  .footer .wide-heading { display: none; }
+  .footer .column-header { display: flex; background: transparent; width: 100%; border: none; font-size: 15px; font-weight: 700; color: #0f172a; }
+  .footer .column-header[aria-expanded=true] svg { transform: rotate(180deg); }
+  .footer .link-list a { display: block; padding-block: 5px; }
 }

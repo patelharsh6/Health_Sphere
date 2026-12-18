@@ -1,3 +1,4 @@
+const logPath = require('../utils/logPath');
 const crypto = require('crypto');
 const multer = require('multer');
 const ApiError = require('../utils/ApiError');
@@ -16,7 +17,7 @@ const requestId = (req, res, next) => {
 
 /** 404 for any path that matched no route. Must be mounted after all routes. */
 const notFound = (req, res, next) => {
-  next(ApiError.notFound(`Route not found: ${req.method} ${req.originalUrl}`));
+  next(ApiError.notFound(`Route not found: ${req.method} ${logPath(req)}`));
 };
 
 /**
@@ -40,7 +41,7 @@ const errorHandler = (err, req, res, next) => {
     // The size limit depends on which endpoint configured multer (10MB for
     // reports, 2MB for avatars), so report the one that actually applied.
     status = 400;
-    const limitMb = req.originalUrl.includes('/avatar') ? 2 : 10;
+    const limitMb = logPath(req).includes('/avatar') ? 2 : 10;
     message =
       err.code === 'LIMIT_FILE_SIZE'
         ? `File too large. Maximum size is ${limitMb}MB.`
@@ -80,9 +81,9 @@ const errorHandler = (err, req, res, next) => {
 
   // A 5xx is a bug: log everything. A 4xx is expected traffic: log briefly.
   if (status >= 500) {
-    logger.error(err.message, { requestId: req.id, stack: err.stack, path: req.originalUrl, method: req.method });
+    logger.error(err.message, { requestId: req.id, stack: err.stack, path: logPath(req), method: req.method });
   } else {
-    logger.warn(`${status} ${req.method} ${req.originalUrl} — ${message}`, { requestId: req.id });
+    logger.warn(`${status} ${req.method} ${logPath(req)} — ${message}`, { requestId: req.id });
   }
 
   const body = { success: false, message };

@@ -85,12 +85,13 @@ app.use(globalLimiter);
 app.use(requestId);
 
 // morgan writes through winston so there is a single log destination.
+morgan.token('safePath', require('./utils/logPath'));
 morgan.token('id', (req) => req.id);
 app.use(
   morgan(
     NODE_ENV === 'production'
-      ? ':id :remote-addr :method :url :status :response-time[0]ms'
-      : ':id :method :url :status :response-time[0]ms',
+      ? ':id :remote-addr :method :safePath :status :response-time[0]ms'
+      : ':id :method :safePath :status :response-time[0]ms',
     { stream: logger.stream, skip: () => NODE_ENV === 'test' }
   )
 );
@@ -150,6 +151,7 @@ app.use('/api', async (req, res, next) => {
 });
 
 app.use('/api/auth', authRoutes);
+app.use('/api/support', require('./routes/supportRoutes'));
 app.use('/api/patients', patientRoutes);
 app.use('/api/doctors', doctorRoutes);
 app.use('/api/appointments', appointmentRoutes);

@@ -7,7 +7,8 @@ const Patient = require('../models/Patient');
 const Doctor = require('../models/Doctor');
 const Admin = require('../models/Admin');
 const { generateToken } = require('../utils/jwt');
-const { NODE_ENV, CLIENT_URL } = require('../config/env');
+const resetEmail = require('../utils/resetEmail');
+const logger = require('../config/logger');
 const asyncHandler = require('../utils/asyncHandler');
 
 const isServerless = !!process.env.VERCEL || !!process.env.AWS_LAMBDA_FUNCTION_NAME;
@@ -208,17 +209,9 @@ const login = async (req, res) => {
     });
   }
 
-  // Check if role matches (optional: enforce role-based login)
-  if (role && user.role !== role) {
-    return res.status(401).json({
-      success: false,
-      message: `No ${role} account found with this email.`,
-    });
-  }
-
   // Verify password
   const isMatch = await user.comparePassword(password);
-  if (!isMatch) {
+  if (!isMatch || (role && user.role !== role)) {
     return res.status(401).json({
       success: false,
       message: 'Invalid email or password.',
@@ -319,6 +312,9 @@ const changePassword = async (req, res) => {
 const forgotPassword = async (req, res) => {
   const { email } = req.body;
 
+  if (!resetEmail.configured()) {
+    return res.status(503).json({ success: false, message: 'Email recovery is unavailable. Please contact support.' });
+  }
   const user = await User.findOne({ email });
 
   // Always answer identically — a different response for a missing account
@@ -335,26 +331,14 @@ const forgotPassword = async (req, res) => {
   const rawToken = user.createPasswordResetToken();
   await user.save({ validateBeforeSave: false });
 
-  const resetUrl = `${CLIENT_URL}/reset-password/${rawToken}`;
-
-  // Mail delivery lands in Phase 8 (nodemailer). Until then the link is
-  // logged server-side, and returned in the response outside production so
-  // the flow is testable end to end without an SMTP account.
-  console.log(`🔑 Password reset link for ${user.email}: ${resetUrl}`);
-
-  if (NODE_ENV === 'production') {
-    return res.status(200).json(genericResponse);
+  try {
+    await resetEmail.sendResetEmail(user.email, rawToken);
+  } catch {
+    logger.error('Password recovery email failed', { requestId: req.id });
+    await User.updateOne({ _id: user._id, resetPasswordToken: User.hashResetToken(rawToken) },
+      { $unset: { resetPasswordToken: 1, resetPasswordExpire: 1 } });
   }
-
-  res.status(200).json({
-    ...genericResponse,
-    data: {
-      // Development only — never sent in production.
-      resetToken: rawToken,
-      resetUrl,
-      expiresInMinutes: Math.round(User.RESET_TOKEN_TTL_MS / 60000),
-    },
-  });
+  return res.json(genericResponse);
 };
 
 /**
@@ -366,7 +350,8 @@ const resetPassword = async (req, res) => {
   const { password } = req.body;
 
   const user = await User.findOne({
-    resetPasswordToken: User.hashResetToken(req.params.token),
+    isActive: true,
+    resetPasswordToken: User.hashResetToken(req.params.token || req.body.token),
     resetPasswordExpire: { $gt: new Date() },
   }).select('+password +resetPasswordToken +resetPasswordExpire');
 
@@ -377,19 +362,19 @@ const resetPassword = async (req, res) => {
     });
   }
 
+  // Require the same unused token at write time, even if two requests read it together.
+  user.$where = { isActive: true, resetPasswordToken: user.resetPasswordToken, resetPasswordExpire: { $gt: new Date() } };
   user.password = password;
   // Single use: burn the token whether or not the user logs in next.
   user.resetPasswordToken = undefined;
   user.resetPasswordExpire = undefined;
-  await user.save();
-
-  const token = generateToken(user);
-
-  res.status(200).json({
-    success: true,
-    message: 'Password reset successfully. You are now signed in.',
-    data: { token, user: publicUser(user) },
-  });
+  try {
+    await user.save();
+  } catch (error) {
+    if (error.name !== 'DocumentNotFoundError') throw error;
+    return res.status(400).json({ success: false, message: 'This reset link is invalid or has expired.' });
+  }
+  res.json({ success: true, message: 'Password reset successfully. Sign in with your new password.' });
 };
 
 /**

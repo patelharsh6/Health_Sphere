@@ -1,8 +1,8 @@
-import React from 'react';
-import { Routes, Route, useLocation, Navigate } from 'react-router-dom';
+import React, { useEffect } from 'react';
+import { Routes, Route, useLocation, useNavigationType, Navigate } from 'react-router-dom';
 import './App.css';
 import Navbar from './layouts/Navbar';
-import Footer from './layouts/Footer';
+import Footer, { SiteMap } from './layouts/Footer';
 import Home from './pages/Home';
 import Login from './pages/Login';
 import Signup from './pages/Signup';
@@ -36,9 +36,14 @@ import AdminAppointments from './pages/admin/AdminAppointments';
 function App() {
   const location = useLocation();
 
+  const navigationType = useNavigationType();
+  useEffect(() => {
+    if (navigationType === 'PUSH' && !location.hash) window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [location.pathname, location.hash, navigationType]);
+
   // Hide Navbar & Footer on auth pages for full-screen experience
-  const authPages = ['/login', '/signup'];
-  const isAuthPage = authPages.includes(location.pathname);
+  const authPages = ['/login', '/signup', '/forgot-password', '/reset-password'];
+  const isAuthPage = authPages.includes(location.pathname) || location.pathname.startsWith('/reset-password/');
 
   return (
     <div className="App">
@@ -46,9 +51,10 @@ function App() {
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/login" element={<Login />} />
-        <Route path="/doctor-login" element={<Navigate to="/login" replace />} />
+        <Route path="/doctor-login" element={<Navigate to="/login" state={{ role: "doctor" }} replace />} />
         <Route path="/signup" element={<Signup />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
+        <Route path="/reset-password" element={<ResetPassword key={location.key} />} />
         <Route path="/reset-password/:token" element={<ResetPassword />} />
         <Route path="/symptoms" element={<SymptomChecker />} />
         <Route path="/ai-assistant" element={<AIAssistant />} />
@@ -75,6 +81,7 @@ function App() {
         <Route path="/settings" element={<UserProfile key="settings" settings />} />
 
         {/* Informational & Policy Pages */}
+        <Route path="/sitemap" element={<SiteMap />} />
         <Route path="/about" element={<InfoPage />} />
         <Route path="/how-it-works" element={<InfoPage />} />
         <Route path="/faqs" element={<InfoPage />} />

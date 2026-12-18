@@ -1,3 +1,4 @@
+import { getToken, clearSession } from './session';
 import axios from 'axios';
 
 const API_BASE_URL = (process.env.REACT_APP_API_URL ||
@@ -28,8 +29,8 @@ const api = axios.create({
 // Intercept requests to add auth token
 api.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem('hs_token');
-    if (token && !config.headers.Authorization) {
+    const token = getToken();
+    if (token && !config.publicAuth && !config.headers.Authorization) {
       config.headers.Authorization = `Bearer ${token}`;
     }
     return config;
@@ -41,9 +42,8 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401 && error.config?.headers?.Authorization === 'Bearer ' + localStorage.getItem('hs_token')) {
-      localStorage.removeItem('hs_token');
-      localStorage.removeItem('hs_user');
+    if (error.response?.status === 401 && error.config?.headers?.Authorization === 'Bearer ' + getToken()) {
+      clearSession();
       // Only redirect if not already on login/signup
       if (
         !window.location.pathname.includes('/login') &&
@@ -62,8 +62,8 @@ api.interceptors.response.use(
 
 
 export const authAPI = {
-  register: (data) => api.post('/auth/register', data),
-  login: (data) => api.post('/auth/login', data),
+  register: (data) => api.post('/auth/register', data, { publicAuth: true }),
+  login: (data) => api.post('/auth/login', data, { publicAuth: true }),
   updateAccount: data => api.patch('/auth/account', data),
   logoutAll: () => api.post('/auth/logout-all'),
   getMe: () => api.get('/auth/me'),
@@ -74,8 +74,8 @@ export const authAPI = {
     api.post('/auth/logout', null, token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
   // Returns a fresh token — the previous one is invalidated server-side.
   changePassword: (data) => api.put('/auth/password', data),
-  forgotPassword: (email) => api.post('/auth/forgot-password', { email }),
-  resetPassword: (token, password) => api.post(`/auth/reset-password/${token}`, { password }),
+  forgotPassword: (email) => api.post('/auth/forgot-password', { email }, { publicAuth: true }),
+  resetPassword: (token, password) => api.post('/auth/reset-password', { token, password }, { publicAuth: true }),
   uploadAvatar: (formData) =>
     api.post('/auth/avatar', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },

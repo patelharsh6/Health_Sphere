@@ -10,7 +10,7 @@ const PASSWORD_MESSAGE =
   'Password must be at least 8 characters and include an uppercase letter, a lowercase letter, a number, and a special character (@$!%*?&).';
 
 const passwordRule = (field) =>
-  body(field).isString().withMessage(PASSWORD_MESSAGE).matches(STRONG_PASSWORD).withMessage(PASSWORD_MESSAGE);
+  body(field).isString().withMessage(PASSWORD_MESSAGE).isLength({ max: 72 }).withMessage('Use at most 72 characters.').bail().matches(STRONG_PASSWORD).withMessage(PASSWORD_MESSAGE);
 
 const registerValidator = [
   body('fullName').trim().notEmpty().withMessage('Full name is required.')
@@ -33,7 +33,7 @@ const registerValidator = [
   // ── Patient-only ──
   body('dob').if(body('role').not().isIn(['doctor', 'admin']))
     .notEmpty().withMessage('Date of birth is required.')
-    .isISO8601().withMessage('Date of birth must be a valid date.')
+    .matches(/^\d{4}-\d{2}-\d{2}$/).bail().isISO8601({ strict: true }).withMessage('Date of birth must be a valid date.')
     .custom((value) => new Date(value) < new Date()).withMessage('Date of birth cannot be in the future.'),
 
   body('gender').if(body('role').not().isIn(['doctor', 'admin']))
@@ -57,13 +57,13 @@ const loginValidator = [
   body('email').trim().notEmpty().withMessage('Email is required.')
     .isEmail().withMessage('Please provide a valid email address.')
     .normalizeEmail({ gmail_remove_dots: false }),
-  body('password').notEmpty().withMessage('Password is required.'),
+  body('password').isString().bail().notEmpty().withMessage('Password is required.'),
   body('role').optional({ values: 'falsy' })
     .isIn(['patient', 'doctor', 'admin']).withMessage('Role must be patient, doctor, or admin.'),
 ];
 
 const changePasswordValidator = [
-  body('currentPassword').notEmpty().withMessage('Your current password is required.'),
+  body('currentPassword').isString().bail().notEmpty().withMessage('Your current password is required.'),
   passwordRule('newPassword'),
   body('newPassword').custom((value, { req }) => value !== req.body.currentPassword)
     .withMessage('The new password must be different from the current one.'),
@@ -76,7 +76,7 @@ const forgotPasswordValidator = [
 ];
 
 const resetPasswordValidator = [
-  param('token').isLength({ min: 20 }).withMessage('Invalid or malformed reset token.'),
+  param('token').matches(/^[a-f0-9]{64}$/).withMessage('Invalid or malformed reset token.'),
   passwordRule('password'),
 ];
 
@@ -86,6 +86,7 @@ module.exports = {
   changePasswordValidator,
   forgotPasswordValidator,
   resetPasswordValidator,
+  resetBodyValidator: [body('token').isString().matches(/^[a-f0-9]{64}$/).withMessage('Invalid reset link.'), passwordRule('password')],
   STRONG_PASSWORD,
   PASSWORD_MESSAGE,
 };

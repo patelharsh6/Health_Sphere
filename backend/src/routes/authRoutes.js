@@ -20,7 +20,7 @@ const {
   loginValidator,
   changePasswordValidator,
   forgotPasswordValidator,
-  resetPasswordValidator,
+  resetPasswordValidator, resetBodyValidator,
 } = require('../validators/authValidators');
 
 // Every auth route is rate limited; the credential-guessing ones get a
@@ -120,7 +120,7 @@ router.post('/login', credentialsLimiter, loginValidator, validate, login);
  *   post:
  *     tags: [Auth]
  *     summary: Request a password-reset link
- *     description: Answers identically for unknown emails so it cannot enumerate accounts. Outside production the reset URL is returned in the response.
+ *     description: Answers identically for unknown emails so it cannot enumerate accounts. The link is delivered only by email.
  *     requestBody:
  *       required: true
  *       content:
@@ -171,6 +171,7 @@ router.post('/forgot-password', credentialsLimiter, forgotPasswordValidator, val
  *       "400":
  *         $ref: "#/components/responses/BadRequest"
  */
+router.post('/reset-password', credentialsLimiter, resetBodyValidator, validate, resetPassword);
 router.post('/reset-password/:token', credentialsLimiter, resetPasswordValidator, validate, resetPassword);
 
 // GET /api/auth/me

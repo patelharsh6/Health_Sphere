@@ -209,6 +209,31 @@ describe('PUT /api/auth/password', () => {
 });
 
 describe('Password reset flow', () => {
+  const mailer = require('../src/utils/resetEmail');
+  let delivery;
+  beforeEach(() => {
+    jest.spyOn(mailer, 'configured').mockReturnValue(true);
+    delivery = jest.spyOn(mailer, 'sendResetEmail').mockResolvedValue();
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('rejects simultaneous reuse and invalidates the existing login', async () => {
+    const patient = await createPatient();
+    await api().post('/api/auth/forgot-password').send({ email: patient.user.email });
+    const token = delivery.mock.calls[0][1];
+    const submit = () => api().post('/api/auth/reset-password').send({ token, password: 'Updated123!' });
+    const results = await Promise.all([submit(), submit()]);
+    expect(results.map(r => r.status).sort()).toEqual([200, 400]);
+    expect((await api().get('/api/auth/me').set(...auth(patient.token))).status).toBe(401);
+  });
+
+  it('reports unavailable email configuration without looking up the account', async () => {
+    mailer.configured.mockReturnValue(false);
+    const response = await api().post('/api/auth/forgot-password').send({ email: 'demo@example.com' });
+    expect(response.status).toBe(503);
+    expect(delivery).not.toHaveBeenCalled();
+  });
+
   it('answers identically for known and unknown emails', async () => {
     await createPatient({ email: 'known@example.com' });
 
@@ -219,11 +244,21 @@ describe('Password reset flow', () => {
     expect(known.body.message).toBe(unknown.body.message);
   });
 
+  it('removes undelivered reset tokens without exposing account status', async () => {
+    const { user } = await createPatient();
+    delivery.mockRejectedValueOnce(new Error('Offline'));
+    const result = await api().post('/api/auth/forgot-password').send({ email: user.email });
+    expect(result.status).toBe(200);
+    expect(result.body.data).toBeUndefined();
+    expect((await User.findById(user._id).select('+resetPasswordToken')).resetPasswordToken).toBeUndefined();
+  });
+
   it('stores only a hash of the reset token', async () => {
     await createPatient({ email: 'reset@example.com' });
     const res = await api().post('/api/auth/forgot-password').send({ email: 'reset@example.com' });
 
-    const raw = res.body.data.resetToken;
+    expect(res.body.data).toBeUndefined();
+    const raw = delivery.mock.calls[0][1];
     const user = await User.findOne({ email: 'reset@example.com' }).select('+resetPasswordToken');
     expect(raw).toBeTruthy();
     expect(user.resetPasswordToken).toBeTruthy();
@@ -233,7 +268,8 @@ describe('Password reset flow', () => {
   it('resets the password and consumes the token exactly once', async () => {
     await createPatient({ email: 'reset2@example.com' });
     const forgot = await api().post('/api/auth/forgot-password').send({ email: 'reset2@example.com' });
-    const raw = forgot.body.data.resetToken;
+    expect(forgot.body.data).toBeUndefined();
+    const raw = delivery.mock.calls[0][1];
 
     const first = await api()
       .post(`/api/auth/reset-password/${raw}`)

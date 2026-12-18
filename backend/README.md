@@ -45,7 +45,7 @@ listed below; the code reads them **only** through `src/config/env.js`.
 | `JWT_SECRET` | **in production** | insecure dev fallback | Exits in production if missing; warns in development |
 | `JWT_EXPIRE` | no | `7d` | |
 | `SESSION_SECRET` | no | - | Reserved; not currently read |
-| `CLIENT_URL` | no | `http://localhost:3000` | The **only** allowed CORS origin, and the base for password-reset links |
+| `CLIENT_URL` | no | `http://localhost:3000` | Allowed frontend origins, separated by commas |
 | `AI_PROVIDER` | no | `rules` | `rules` = catalog-grounded engine only (no key, no quota). `gemini` = Gemini overlay, falling back to `rules` on any error |
 | `GEMINI_API_KEY` | only if `AI_PROVIDER=gemini` | - | Free key, no card: <https://aistudio.google.com/apikey>. Warns at boot if the provider is `gemini` but this is empty |
 | `GEMINI_MODEL` | no | `gemini-3.6-flash` | Tried first; on failure `aiEngine.js` falls back to `gemini-3.6-flash`, then `gemini-1.5-flash`, then the rules engine |
@@ -140,6 +140,7 @@ returns `400 { success, message, errors: { field } }` on a validation failure.
 | GET | `/me` | Private | Get current user, role profile, and `isVerified` |
 | PUT | `/password` | Private | Change password (returns a rotated token) |
 | POST | `/forgot-password` | Public | Request a reset token |
+| POST | `/reset-password` | Public | Submit `token` and `password` in JSON |
 | POST | `/reset-password/:token` | Public | Reset the password with that token |
 | POST | `/avatar` | Private | Upload an avatar (`avatar` field, image, 2 MB) |
 | POST | `/logout` | Private | Stateless logout acknowledgement |
@@ -151,10 +152,13 @@ reports `isVerified: false` so the UI can show a pending state.
 
 **Password reset** — only a SHA-256 hash of the token is stored, on
 `User.resetPasswordToken`, with a 30-minute expiry. Tokens are single use.
-Mail delivery is not wired up (it needs SMTP credentials), so the reset URL is
-logged server-side and, outside production, also returned in the response body
-so the flow is testable from the `/reset-password/:token` page. Changing or resetting a password invalidates every token
-issued before the change.
+Set RESEND_API_KEY and RESET_EMAIL_FROM (a sender on your verified Resend domain)
+in the backend environment. Set RESET_CLIENT_URL to the HTTPS frontend origin, e.g.
+https://health-sphere-theta.vercel.app. It defaults to the first CLIENT_URL origin.
+Use Node.js 18+ and turn off click tracking for reset mail to preserve the URL fragment.
+Missing configuration returns HTTP 503. Provider failures are logged without the
+recipient or link. Requesting another link invalidates the earlier one.
+Changing or resetting a password revokes previous sessions.
 
 **Avatars** — written to `uploads/avatars/` and served from the public
 `/uploads/avatars` static mount. Everything else under `uploads/` stays
