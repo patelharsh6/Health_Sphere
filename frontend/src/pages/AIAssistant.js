@@ -1,3 +1,5 @@
+import { hasEmergencyTerm } from './emergencyTerms';
+import { Link, useNavigate } from 'react-router-dom';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Bot,
@@ -65,42 +67,23 @@ const FormattedMessage = ({ text, isEmergency }) => {
   const parseInlineFormatting = (str) => {
     if (!str) return '';
     
-    // Regular expression for bold (**text**), italics (*text* or _text_), inline code (`code`), and markdown links [text](url)
-    const tokens = [];
-    let remaining = str;
-    let keyIdx = 0;
-
-    while (remaining.length > 0) {
-      // Bold match: **text**
-      const boldMatch = remaining.match(/^(.*?)\*\*(.*?)\*\*(.*)$/);
-      // Italic match: *text* or _text_
-      const italicMatch = remaining.match(/^(.*?)(?:\*|_)(.*?)(?:\*|_)(.*)$/);
-      // Link match: [text](url)
-      const linkMatch = remaining.match(/^(.*?)\[(.*?)\]\((.*?)\)(.*)$/);
-
-      if (boldMatch && (!italicMatch || boldMatch[1].length <= italicMatch[1].length)) {
-        if (boldMatch[1]) tokens.push(<span key={keyIdx++}>{boldMatch[1]}</span>);
-        tokens.push(<strong key={keyIdx++} className="chat-bold">{boldMatch[2]}</strong>);
-        remaining = boldMatch[3];
-      } else if (italicMatch) {
-        if (italicMatch[1]) tokens.push(<span key={keyIdx++}>{italicMatch[1]}</span>);
-        tokens.push(<em key={keyIdx++} className="chat-italic">{italicMatch[2]}</em>);
-        remaining = italicMatch[3];
-      } else if (linkMatch) {
-        if (linkMatch[1]) tokens.push(<span key={keyIdx++}>{linkMatch[1]}</span>);
-        tokens.push(
-          <a key={keyIdx++} href={linkMatch[3]} target="_blank" rel="noopener noreferrer" className="chat-link">
-            {linkMatch[2]}
-          </a>
-        );
-        remaining = linkMatch[4];
-      } else {
-        tokens.push(<span key={keyIdx++}>{remaining}</span>);
-        break;
-      }
+    const token = /\*\*([^*]+)\*\*|\*([^*]+)\*|_([^_]+)_|\[([^\]]+)\]\(([^)]+)\)|\/(?:diseases|medicines)\/[a-z0-9-]+|\/(?:doctors|upload|symptoms|my-appointments|appointments)\b/gi;
+    const parts = [];
+    let pos = 0;
+    for (const match of str.matchAll(token)) {
+      const [raw, bold, italic, emphasis, label, href] = match;
+      const key = match.index;
+      parts.push(str.slice(pos, key));
+      if (bold) parts.push(<strong key={key}>{bold}</strong>);
+      else if (italic || emphasis) parts.push(<em key={key}>{italic || emphasis}</em>);
+      else if (/^\/[a-z0-9/-]+$/i.test(href || raw) && !(href || raw).includes('//')) {
+        parts.push(<Link key={key} className="chat-link" to={href || raw}>{label || raw}</Link>);
+      } else if (/^https:\/\//i.test(href)) {
+        parts.push(<a key={key} href={href} target="_blank" rel="noopener noreferrer" className="chat-link">{label}</a>);
+      } else parts.push(label || raw);
+      pos = key + raw.length;
     }
-
-    return tokens;
+    return [...parts, str.slice(pos)];
   };
 
   lines.forEach((line, index) => {
@@ -191,7 +174,7 @@ const STARTER_PROMPTS = [
   {
     icon: <Pill size={18} />,
     title: 'Medicine Information',
-    text: 'What are the uses, dosage, and side effects of Paracetamol?',
+    text: 'What are the uses and side effects of Paracetamol?',
     category: 'Medication'
   },
   {
@@ -209,7 +192,23 @@ const STARTER_PROMPTS = [
 ];
 
 const AIAssistant = () => {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
+  if (loading) return <p className="chat-signin">Loading conversation…</p>;
+  if (!user) return <main className="chat-signin">
+    <h2>HealthSphere assistant</h2>
+    <p>Sign in to start a chat or return to saved conversations.</p>
+    <Link to="/login" state={{ assistant: true }}>Sign in</Link>
+    <Link to="/symptoms">Check symptoms without signing in</Link>
+  </main>;
+  return <Conversation key={user.id || user._id} user={user} />;
+};
+
+const Conversation = ({ user }) => {
+  const navigate = useNavigate();
+  const [error, setError] = useState('');
+  const [historyError, setHistoryError] = useState(false);
+  const [switching, setSwitching] = useState(false);
+  const listRequest = useRef(0);
   
   const [sessions, setSessions] = useState([]);
   const [currentSessionId, setCurrentSessionId] = useState(null);
@@ -225,7 +224,7 @@ const AIAssistant = () => {
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       suggestions: [
         'Check symptoms for seasonal flu',
-        'Information on Amoxicillin dosage',
+        'Information on Amoxicillin',
         'How to upload my lab report',
         'Book an appointment with a Cardiologist'
       ]
@@ -239,7 +238,7 @@ const AIAssistant = () => {
 
   const scrollToBottom = (smooth = true) => {
     if (chatMessagesRef.current) {
-      chatMessagesRef.current.scrollTo({
+      chatMessagesRef.current.scrollTo?.({
         top: chatMessagesRef.current.scrollHeight,
         behavior: smooth ? 'smooth' : 'auto'
       });
@@ -251,17 +250,22 @@ const AIAssistant = () => {
   }, [messages, isTyping]);
 
   const loadSessions = async () => {
+    const request = ++listRequest.current;
     try {
       const res = await aiAPI.getSessions();
-      if (res.data.success) {
+      if (request === listRequest.current && res.data.success) {
+        setHistoryError(false);
         setSessions(res.data.data);
       }
     } catch (err) {
-      console.error('Failed to load sessions:', err);
+      if (request === listRequest.current) setHistoryError(true);
     }
   };
 
   const loadSingleSession = async (id) => {
+    if (isTyping || switching || id === currentSessionId) return;
+    setSwitching(true);
+    setError('');
     try {
       const res = await aiAPI.getSession(id);
       if (res.data.success) {
@@ -270,15 +274,19 @@ const AIAssistant = () => {
           id: i,
           sender: m.sender,
           text: m.text,
+          source: m.source,
+          isEmergency: m.isEmergency || (m.sender === 'ai' && m.text.startsWith('**This may be a medical emergency.**')),
+          suggestions: m.suggestions,
           timestamp: m.createdAt ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''
         }));
-        if (history.length > 0) {
-          setMessages(history);
-        }
+        setMessages(history);
+        setInputMessage('');
         setSidebarOpen(false); // Auto close sidebar on mobile selection
       }
     } catch (err) {
-      console.error('Failed to load session:', err);
+      setError('Could not open this conversation. Please try again.');
+    } finally {
+      setSwitching(false);
     }
   };
 
@@ -289,7 +297,8 @@ const AIAssistant = () => {
 
   const handleSendMessage = async (textToSend = null) => {
     const text = typeof textToSend === 'string' ? textToSend : inputMessage;
-    if (!text.trim() || isTyping) return;
+    if (!text.trim() || isTyping || switching) return;
+    setError('');
 
     const userMsg = {
       id: Date.now(),
@@ -299,7 +308,7 @@ const AIAssistant = () => {
     };
 
     setMessages(prev => [...prev, userMsg]);
-    setInputMessage('');
+    if (!hasEmergencyTerm(userMsg.text)) setInputMessage('');
     setIsTyping(true);
 
     try {
@@ -309,12 +318,14 @@ const AIAssistant = () => {
       });
 
       if (res.data.success) {
+        setInputMessage('');
         setMessages(prev => [
           ...prev,
           {
             id: Date.now() + 1,
             sender: 'ai',
             text: res.data.reply,
+            source: res.data.source,
             suggestions: res.data.suggestions || [],
             isEmergency: res.data.isEmergency || false,
             timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -323,22 +334,15 @@ const AIAssistant = () => {
         
         if (!currentSessionId && res.data.sessionId) {
           setCurrentSessionId(res.data.sessionId);
-          loadSessions();
         }
+        loadSessions();
       } else {
         throw new Error(res.data.message);
       }
     } catch (err) {
-      console.error(err);
-      setMessages(prev => [
-        ...prev,
-        {
-          id: Date.now() + 1,
-          sender: 'ai',
-          text: "I'm having trouble connecting to my knowledge base right now. Please try again in a moment.",
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        }
-      ]);
+      setMessages(prev => prev.filter(item => item.id !== userMsg.id));
+      setInputMessage(userMsg.text);
+      setError(err.response?.data?.message || 'Could not send your message. Your draft is ready to retry.');
     } finally {
       setIsTyping(false);
       setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 50);
@@ -351,6 +355,9 @@ const AIAssistant = () => {
   };
 
   const startNewChat = () => {
+    if (isTyping || switching) return;
+    setError('');
+    setInputMessage('');
     setCurrentSessionId(null);
     setMessages([
       {
@@ -360,7 +367,7 @@ const AIAssistant = () => {
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         suggestions: [
           'Check symptoms for seasonal flu',
-          'Information on Amoxicillin dosage',
+          'Information on Amoxicillin',
           'How to upload my lab report',
           'Book an appointment with a Cardiologist'
         ]
@@ -371,6 +378,7 @@ const AIAssistant = () => {
 
   const handleDeleteSession = async (id, e) => {
     e.stopPropagation();
+    if (isTyping || switching || !window.confirm('Delete this conversation permanently?')) return;
     try {
       await aiAPI.deleteSession(id);
       if (id === currentSessionId) {
@@ -378,12 +386,31 @@ const AIAssistant = () => {
       }
       loadSessions();
     } catch (err) {
-      console.error('Failed to delete session', err);
+      setError('Could not delete conversation. Try again.');
     }
   };
 
-  const handleCopy = (text, id) => {
-    navigator.clipboard.writeText(text);
+  const followUp = text => {
+    const routes = {
+      'Browse all conditions': '/diseases', 'Browse all medicines': '/medicines',
+      'Run the full Symptom Checker': '/symptoms', 'Find a doctor': '/doctors',
+      'Find a doctor to consult': '/doctors', 'Show me available doctors': '/doctors',
+      'How do I cancel an appointment?': '/my-appointments',
+      'Open my reports': '/upload', 'How to upload my lab report': '/upload', 'Book a doctor to review my report': '/appointments',
+    };
+    const specialty = text.match(/^Book a (.+)$/);
+    if (specialty) navigate('/appointments?specialization=' + encodeURIComponent(specialty[1]));
+    else if (Object.hasOwn(routes, text)) navigate(routes[text]);
+    else handleSendMessage(text);
+  };
+
+  const handleCopy = async (text, id) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      setError('Clipboard unavailable. Select the text to copy it.');
+      return;
+    }
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 2000);
   };
@@ -425,12 +452,12 @@ const AIAssistant = () => {
               </button>
             </div>
 
-            <button className="chat-new-btn" onClick={startNewChat}>
+            <button className="chat-new-btn" disabled={isTyping || switching} onClick={startNewChat}>
               <Plus size={18} />
               <span>New Conversation</span>
             </button>
 
-            {sessions.length > 3 && (
+            {(sessions.length > 0 || sessionSearch) && (
               <div className="sidebar-search-box">
                 <Search size={14} className="search-icon" />
                 <input
@@ -444,12 +471,15 @@ const AIAssistant = () => {
           </div>
 
           <div className="sessions-list">
-            {filteredSessions.length > 0 ? (
+            {historyError ? <p role="alert">History unavailable. <button onClick={loadSessions}>Retry</button></p>
+              : filteredSessions.length > 0 ? (
               filteredSessions.map(s => (
                 <div 
                   key={s._id} 
                   className={`session-item ${s._id === currentSessionId ? 'active' : ''}`}
                   onClick={() => loadSingleSession(s._id)}
+                  tabIndex={0}
+                  onKeyDown={e => { if (e.target === e.currentTarget && e.key === 'Enter') loadSingleSession(s._id); }}
                 >
                   <div className="session-icon">
                     <MessageSquare size={15} />
@@ -487,7 +517,7 @@ const AIAssistant = () => {
               </div>
               <div className="quick-help-text">
                 <strong>Medical AI Assistant</strong>
-                <p>24/7 Clinical Insights</p>
+                <p>Chats are saved to your account.</p>
               </div>
             </div>
           </div>
@@ -516,17 +546,17 @@ const AIAssistant = () => {
                 <div className="header-title-row">
                   <h2>HealthSphere AI</h2>
                   <span className="ai-status-pill">
-                    <span className="status-dot"></span> Online
+                    {isTyping ? 'Replying…' : 'Chat'}
                   </span>
                 </div>
-                <p className="header-subtitle">Clinical Guidance & Symptom Assistant</p>
+                <p className="header-subtitle">General health information</p>
               </div>
             </div>
 
             <div className="header-actions">
               <button 
                 className="header-action-btn" 
-                onClick={startNewChat}
+                disabled={isTyping || switching} onClick={startNewChat}
                 title="Start a fresh chat"
               >
                 <RefreshCw size={15} />
@@ -586,10 +616,10 @@ const AIAssistant = () => {
                       <p>If you or someone around you is in critical condition, call emergency services immediately.</p>
                       <div className="emergency-actions">
                         <a href="tel:112" className="emergency-btn">
-                          📞 Call 112 (Emergency)
+                          Call 112 (India)
                         </a>
                         <a href="tel:911" className="emergency-btn secondary">
-                          📞 Call 911
+                          Call 911 (US)
                         </a>
                       </div>
                     </div>
@@ -599,6 +629,7 @@ const AIAssistant = () => {
                     <FormattedMessage text={msg.text} isEmergency={msg.isEmergency} />
                     
                     <div className="message-meta">
+                      {msg.source && <span>{msg.source}</span>}
                       {msg.timestamp && <span className="msg-time">{msg.timestamp}</span>}
                       <button 
                         className="copy-btn" 
@@ -618,7 +649,7 @@ const AIAssistant = () => {
                   </div>
 
                   {/* Suggestion Chips from AI */}
-                  {msg.sender === 'ai' && msg.suggestions && msg.suggestions.length > 0 && (
+                  {!msg.isEmergency && msg.sender === 'ai' && msg.suggestions && msg.suggestions.length > 0 && (
                     <div className="suggestion-chips-container">
                       <span className="suggestion-chips-label">
                         <Sparkles size={12} /> Suggested follow-ups:
@@ -628,7 +659,8 @@ const AIAssistant = () => {
                           <button
                             key={sIdx}
                             className="suggestion-chip"
-                            onClick={() => handleSendMessage(suggestion)}
+                            disabled={isTyping || switching}
+                            onClick={() => followUp(suggestion)}
                           >
                             <span>{suggestion}</span>
                             <ChevronRight size={13} />
@@ -668,6 +700,13 @@ const AIAssistant = () => {
 
           {/* Chat Input Area */}
           <footer className="chat-input-wrapper">
+            {hasEmergencyTerm(inputMessage) && (
+              <div className="chat-send-error" role="alert">
+                If this is happening now, call local emergency services immediately. <a href="tel:112">Call 112 in India</a>
+              </div>
+            )}
+            {error && <p role="alert" className="chat-send-error">{error}</p>}
+            {switching && <p role="status">Opening saved conversation…</p>}
             <form className="chat-input-area" onSubmit={handleFormSubmit}>
               <input 
                 ref={inputRef}
@@ -675,13 +714,14 @@ const AIAssistant = () => {
                 placeholder="Ask about symptoms, medicines, lab reports, or doctor specialties..." 
                 value={inputMessage}
                 onChange={(e) => setInputMessage(e.target.value)}
-                disabled={isTyping}
+                maxLength={2000}
+                disabled={isTyping || switching}
                 autoFocus
               />
               <button 
                 type="submit" 
                 className="send-btn" 
-                disabled={!inputMessage.trim() || isTyping}
+                disabled={!inputMessage.trim() || isTyping || switching}
                 aria-label="Send message"
               >
                 <Send size={18} />

@@ -30,17 +30,21 @@ export const AuthProvider = ({ children }) => {
 
     try {
       const res = await authAPI.getMe();
+      if (storedToken !== localStorage.getItem('hs_token')) return false;
       if (res.data.success) {
+        localStorage.setItem('hs_user', JSON.stringify(res.data.data.user));
         setUser(res.data.data.user);
         setProfile(res.data.data.profile);
         setIsVerified(res.data.data.isVerified !== false);
+        return true;
       }
     } catch (error) {
-      console.error('Failed to load user:', error);
-      localStorage.removeItem('hs_token');
-      localStorage.removeItem('hs_user');
-      setToken(null);
-      setUser(null);
+      if (error.response?.status === 401 && !localStorage.getItem('hs_token')) {
+        setToken(null);
+        setUser(null);
+        setProfile(null);
+      }
+      return false;
     } finally {
       setLoading(false);
     }
@@ -59,6 +63,7 @@ export const AuthProvider = ({ children }) => {
       localStorage.setItem('hs_user', JSON.stringify(userData));
       setToken(newToken);
       setUser(userData);
+      setProfile(null);
       // Load full profile
       await loadUser();
       return { success: true, user: userData };
@@ -75,6 +80,7 @@ export const AuthProvider = ({ children }) => {
       localStorage.setItem('hs_user', JSON.stringify(userData));
       setToken(newToken);
       setUser(userData);
+      setProfile(null);
       await loadUser();
       return { success: true, user: userData };
     }
@@ -84,7 +90,7 @@ export const AuthProvider = ({ children }) => {
   // Logout — the local session is dropped synchronously so callers can navigate
   // away immediately; the server ack is fire-and-forget and must never be able
   // to strand the user in a signed-in state.
-  const logout = () => {
+  const logout = (notifyServer = true) => {
     const previousToken = localStorage.getItem('hs_token');
     localStorage.removeItem('hs_token');
     localStorage.removeItem('hs_user');
@@ -92,15 +98,45 @@ export const AuthProvider = ({ children }) => {
     setUser(null);
     setProfile(null);
     setIsVerified(true);
-    if (previousToken) authAPI.logout(previousToken).catch(() => {});
+    if (notifyServer && previousToken) authAPI.logout(previousToken).catch(() => {});
   };
 
   // Refresh user + profile. getMe returns both for every role, so this also
   // picks up doctor and admin profile changes (the old patient-only refresh
   // silently did nothing for them).
-  const refreshProfile = async () => {
-    await loadUser();
+  const refreshProfile = loadUser;
+
+  const updateAccount = async changes => {
+    const { data } = await authAPI.updateAccount(changes);
+    if (!data.success || !data.data) throw new Error('Could not save account changes.');
+    if (localStorage.getItem('hs_token') !== token) return;
+    localStorage.setItem('hs_user', JSON.stringify(data.data));
+    setUser(data.data);
   };
+
+  const logoutAll = async () => {
+    await authAPI.logoutAll();
+    if (localStorage.getItem('hs_token') === token) logout(false);
+  };
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('hs-reduce-motion', !!user?.preferences?.reduceMotion);
+    return () => document.documentElement.classList.remove('hs-reduce-motion');
+  }, [user?.preferences?.reduceMotion]);
+
+  useEffect(() => {
+    const sync = event => {
+      if (event.key !== 'hs_token' && event.key !== null) return;
+      const current = localStorage.getItem('hs_token');
+      setUser(null);
+      setProfile(null);
+      setToken(current);
+      setLoading(Boolean(current));
+      if (current) loadUser();
+    };
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, [loadUser]);
 
   // Change password — the server invalidates every token issued before the
   // change, so the rotated token it returns has to replace the stored one or
@@ -140,7 +176,7 @@ export const AuthProvider = ({ children }) => {
     isAuthenticated: !!token && !!user,
     login,
     register,
-    logout,
+    logout, logoutAll, updateAccount,
     refreshProfile,
     changePassword,
     uploadAvatar,

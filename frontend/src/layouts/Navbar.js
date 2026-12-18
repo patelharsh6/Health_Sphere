@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Menu, X, Search, User, ChevronDown, Activity, 
   Pill, Stethoscope, FileText, Calendar, Upload, 
-  Bot, Bell, LayoutDashboard, LogOut,
+  Bot, Settings, LayoutDashboard, LogOut,
   Heart, BookOpen, ShieldCheck
 } from 'lucide-react';
 import './Navbar.css';
@@ -15,6 +15,7 @@ const Navbar = () => {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [navSearch, setNavSearch] = useState('');
+  const [navScope, setNavScope] = useState('doctors');
 
   const userRole = user?.role || 'patient';
 
@@ -91,16 +92,21 @@ const Navbar = () => {
             <input 
               type="text" 
               className="search-input" 
-              placeholder="Search doctors, conditions..." 
+              placeholder="Search…" maxLength={100} aria-label={"Search " + navScope}
               value={navSearch}
               onChange={(e) => setNavSearch(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && navSearch.trim()) {
-                  navigate(`/doctors?search=${encodeURIComponent(navSearch.trim())}`);
+                  navigate(`/${navScope}?search=${encodeURIComponent(navSearch.trim())}`);
                   setNavSearch('');
                 }
               }}
             />
+            <select className="nav-scope" aria-label="Search in" value={navScope} onChange={e => setNavScope(e.target.value)}>
+              <option value="doctors">Doctors</option>
+              <option value="diseases">Diseases</option>
+              <option value="medicines">Medicines</option>
+            </select>
           </div>
 
           {/* RIGHT: DESKTOP NAV */}
@@ -208,7 +214,10 @@ const Navbar = () => {
                     )}
 
                     <Link to="/profile" className="dropdown-link">
-                      <User size={16} /> Profile & Settings
+                      <User size={16} /> Profile
+                    </Link>
+                    <Link to="/settings" className="dropdown-link">
+                      <Settings size={16} /> Settings
                     </Link>
                     <button className="dropdown-link" onClick={handleLogout} style={{ width: '100%', textAlign: 'left', background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 'inherit', color: '#ef4444' }}>
                       <LogOut size={16} /> Logout
@@ -253,6 +262,10 @@ const Navbar = () => {
 
           <div className="mobile-section">
             <h3>My Health ({userRole})</h3>
+            {isAuthenticated && <>
+              <Link to="/profile" className="mobile-link" onClick={() => setIsMobileMenuOpen(false)}><User size={20} /> Profile</Link>
+              <Link to="/settings" className="mobile-link" onClick={() => setIsMobileMenuOpen(false)}><Settings size={20} /> Settings</Link>
+            </>}
             {currentLinks.map((link, index) => (
               <Link key={index} to={link.href} className="mobile-link" onClick={() => setIsMobileMenuOpen(false)}>
                 <span className="icon-box">{link.icon}</span>

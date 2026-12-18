@@ -103,13 +103,16 @@
   letter-spacing: 0.5px;
 }
 
-.spec-pills {
+.appointment-page .spec-pills {
+  max-height: clamp(160px, 100vh - 340px, 440px);
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
 .spec-pill {
+  flex-shrink: 0;
   text-align: left;
   padding: 10px 15px;
   border: 1px solid #e2e8f0;
@@ -544,7 +547,8 @@ textarea:focus { border-color: #0d9488; }
     margin-bottom: 20px;
   }
 
-  .spec-pills {
+  .appointment-page .spec-pills {
+    max-height: 150px;
     flex-direction: row;
     flex-wrap: wrap;
   }
@@ -559,4 +563,16 @@ textarea:focus { border-color: #0d9488; }
     max-height: 100vh;
     border-radius: 0;
   }
+}
+.appointment-page .visit-filter { display: grid; gap: 8px; margin: 16px 0; color: #334155; font-size: 14px; }
+.appointment-page .visit-link { display: inline-block; margin-top: 12px; font-weight: 600; color: #0369a1; }
+.appointment-page .booking-modal .modal-body { padding: 24px; overflow-y: auto; }
+.booking-modal .summary-row strong { min-width: 0; overflow-wrap: anywhere; text-align: right; }
+.booking-modal .summary-row { gap: 12px; }
+.booking-modal [role=alert] { color: #b91c1c; margin-bottom: 10px; }
+.booking-modal .success-actions a { text-decoration: none; text-align: center; }
+.appointment-page .doctor-list-main { min-width: 0; }
+@media (max-width: 540px) {
+  .appointment-page .doctors-grid { grid-template-columns: minmax(0, 1fr); }
+  .appointment-page .doc-actions { flex-wrap: wrap; }
 }

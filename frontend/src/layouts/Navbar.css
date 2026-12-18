@@ -114,6 +114,12 @@
   box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.08);
 }
 
+.search-wrapper .search-input { padding-right: 112px; min-width: 0; }
+.search-wrapper .nav-scope {
+  position: absolute; right: 12px; top: 50%; transform: translateY(-50%);
+  background: transparent; border: none; border-left: 1px solid var(--border);
+  padding: 3px 4px; font: inherit; font-size: 13px; color: #0f766e;
+}
 .search-wrapper .search-icon {
   position: absolute;
   left: 14px;

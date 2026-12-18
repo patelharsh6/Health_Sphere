@@ -1167,3 +1167,10 @@
     font-size: 10.5px;
   }
 }
+
+.chat-signin { display: grid; gap: 16px; margin: 10vh auto; padding: 32px; max-width: 520px; }
+.chat-signin a { color: #0f766e; font-weight: 600; }
+.chat-send-error { margin: 6px auto; color: #b91c1c; }
+.ai-chat-page .formatted-message-body { overflow-wrap: anywhere; }
+.ai-chat-page button:disabled { cursor: default; opacity: .6; }
+@media (hover: none) { .ai-chat-page .session-delete-btn { opacity: 1; } }
