@@ -383,3 +383,11 @@ tests/
 ├── security.test.js      # headers, CORS, injection, error envelope
 └── parser.test.js        # lab extraction, trends, risk scoring
 ```
+
+### Administrator registration
+
+Existing administrators sign in as before. For new administrators, set a private,
+random `ADMIN_INVITE_CODE` in the backend environment and share it only with
+the intended administrator. Remove or rotate the value after enrollment.
+The code is reusable while configured. Leaving it unset disables admin registration.
+Keep it out of frontend environment variables and source control.

@@ -81,6 +81,7 @@ const UserProfile = ({ settings = false }) => {
   }, [user, savedProfile, authLoading, isAuthenticated, isEditing, navigate, settings]);
 
   const handleChange = (e) => {
+    if (isSaving) return;
     const { name, value } = e.target;
     setUserData({ ...userData, [name]: value });
   };
@@ -217,7 +218,7 @@ const UserProfile = ({ settings = false }) => {
     const errors = {};
     if (!pwForm.currentPassword) errors.currentPassword = 'Enter your current password.';
     if (!STRONG_PASSWORD.test(pwForm.newPassword)) {
-      errors.newPassword = 'Min 8 chars: 1 Upper, 1 Lower, 1 Number, 1 Special';
+      errors.newPassword = 'Use 8 or more characters with uppercase, lowercase, a number and a symbol from @$!%*?&.';
     }
     if (pwForm.newPassword && pwForm.newPassword === pwForm.currentPassword) {
       errors.newPassword = 'The new password must be different from the current one.';
@@ -328,7 +329,7 @@ const UserProfile = ({ settings = false }) => {
               <button
                 className="avatar-edit-btn"
                 onClick={() => fileInputRef.current?.click()}
-                disabled={avatarUploading}
+                disabled={avatarUploading || isSaving}
                 title={user?.avatar ? 'Change photo' : 'Upload photo'}
               >
                 {avatarUploading
@@ -337,7 +338,7 @@ const UserProfile = ({ settings = false }) => {
               </button>
             </div>
 
-            {avatarError && <p className="avatar-error">{avatarError}</p>}
+            {avatarError && <p className="avatar-error" role="alert">{avatarError}</p>}
 
             <h2 className="profile-name">{userData.firstName} {userData.lastName}</h2>
             <p className="profile-id">{user.role} ID: {user?.id?.slice(-6).toUpperCase() || 'N/A'}</p>
@@ -368,9 +369,9 @@ const UserProfile = ({ settings = false }) => {
                 </div>
               ) : (
                 <div className="edit-form-small">
-                  <input type="text" name="emName" value={userData.emName} onChange={handleChange} placeholder="Name" />
-                  <input type="text" name="emRelation" value={userData.emRelation} onChange={handleChange} placeholder="Relationship" />
-                  <input type="text" name="emPhone" value={userData.emPhone} onChange={handleChange} placeholder="Phone Number" />
+                  <input type="text" name="emName" aria-label="Emergency contact name" maxLength={80} value={userData.emName} onChange={handleChange} placeholder="Name" />
+                  <input type="text" name="emRelation" aria-label="Emergency contact relationship" maxLength={40} value={userData.emRelation} onChange={handleChange} placeholder="Relationship" />
+                  <input type="text" name="emPhone" aria-label="Emergency contact phone" maxLength={10} inputMode="numeric" value={userData.emPhone} onChange={handleChange} placeholder="Phone Number" />
                 </div>
               )}
             </div>
@@ -389,16 +390,16 @@ const UserProfile = ({ settings = false }) => {
                   <h3><User size={18} /> Basic Information</h3>
                   <div className="form-grid">
                     <div className="input-group">
-                      <label>First Name</label>
-                      <input type="text" name="firstName" value={userData.firstName} onChange={handleChange} />
+                      <label htmlFor="profile-firstName">First Name</label>
+                      <input type="text" name="firstName" id="profile-firstName" value={userData.firstName} onChange={handleChange} />
                     </div>
                     <div className="input-group">
-                      <label>Last Name</label>
-                      <input type="text" name="lastName" value={userData.lastName} onChange={handleChange} />
+                      <label htmlFor="profile-lastName">Last Name</label>
+                      <input type="text" name="lastName" id="profile-lastName" value={userData.lastName} onChange={handleChange} />
                     </div>
                     <div className="input-group">
-                      <label>Phone Number</label>
-                      <input type="text" name="phone" value={userData.phone} onChange={handleChange} />
+                      <label htmlFor="profile-phone">Phone Number</label>
+                      <input type="text" name="phone" required inputMode="numeric" maxLength={10} id="profile-phone" value={userData.phone} onChange={handleChange} />
                     </div>
                   </div>
                 </div>
@@ -408,36 +409,39 @@ const UserProfile = ({ settings = false }) => {
                     <h3><Activity size={18} /> Professional Details</h3>
                     <div className="form-grid">
                       <div className="input-group">
-                        <label>Specialization</label>
-                        <input type="text" name="specialization" value={userData.specialization} onChange={handleChange} />
+                        <label htmlFor="profile-specialization">Specialization</label>
+                        <select name="specialization" id="profile-specialization" required value={userData.specialization} onChange={handleChange}>
+                          <option value="">Choose a specialty</option>
+                          {SPECIALIZATIONS.slice(1).map(spec => <option key={spec}>{spec}</option>)}
+                        </select>
                       </div>
                       <div className="input-group">
-                        <label>Experience (Years)</label>
-                        <input type="number" name="experience" value={userData.experience} onChange={handleChange} />
+                        <label htmlFor="profile-experience">Experience (Years)</label>
+                        <input type="number" name="experience" required min="0" max="70" step="any" id="profile-experience" value={userData.experience} onChange={handleChange} />
                       </div>
                       <div className="input-group full-width">
-                        <label>Hospital/Clinic</label>
-                        <input type="text" name="hospital" value={userData.hospital} onChange={handleChange} />
+                        <label htmlFor="profile-hospital">Hospital/Clinic</label>
+                        <input type="text" name="hospital" required maxLength={120} id="profile-hospital" value={userData.hospital} onChange={handleChange} />
                       </div>
                       <div className="input-group">
-                        <label>Consultation Fee (₹)</label>
-                        <input type="number" name="consultationFee" value={userData.consultationFee} onChange={handleChange} />
+                        <label htmlFor="profile-consultationFee">Consultation Fee (₹)</label>
+                        <input type="number" name="consultationFee" required min="0" max="100000" step="0.01" id="profile-consultationFee" value={userData.consultationFee} onChange={handleChange} />
                       </div>
                       <div className="input-group full-width">
-                        <label>Bio</label>
-                        <textarea name="bio" value={userData.bio} onChange={handleChange} style={{width:'100%', padding:'10px', borderRadius:'8px', border:'1px solid #e2e8f0'}} rows="3"></textarea>
+                        <label htmlFor="profile-bio">Bio</label>
+                        <textarea name="bio" maxLength={500} id="profile-bio" value={userData.bio} onChange={handleChange} style={{width:'100%', padding:'10px', borderRadius:'8px', border:'1px solid #e2e8f0'}} rows="3"></textarea>
                       </div>
                     </div>
                   </div>
                 ) : user.role === "patient" && (
                   <>
                     <div className="input-group">
-                      <label>Date of Birth</label>
-                      <input type="date" name="dob" value={userData.dob} onChange={handleChange} />
+                      <label htmlFor="profile-dob">Date of Birth</label>
+                      <input type="date" name="dob" required max={clinicToday()} id="profile-dob" value={userData.dob} onChange={handleChange} />
                     </div>
                     <div className="input-group">
-                      <label>Gender</label>
-                      <select name="gender" value={userData.gender} onChange={handleChange}>
+                      <label htmlFor="profile-gender">Gender</label>
+                      <select name="gender" required id="profile-gender" value={userData.gender} onChange={handleChange}>
                         <option value="male">Male</option>
                         <option value="female">Female</option>
                         <option value="other">Other</option>
@@ -448,8 +452,8 @@ const UserProfile = ({ settings = false }) => {
                       <h3><Heart size={18} /> Medical Profile</h3>
                       <div className="form-grid">
                         <div className="input-group">
-                          <label>Blood Group</label>
-                          <select name="bloodGroup" value={userData.bloodGroup} onChange={handleChange}>
+                          <label htmlFor="profile-bloodGroup">Blood Group</label>
+                          <select name="bloodGroup" id="profile-bloodGroup" value={userData.bloodGroup} onChange={handleChange}>
                             <option value="">Select</option>
                             <option value="A+">A+</option>
                             <option value="A-">A-</option>
@@ -462,20 +466,20 @@ const UserProfile = ({ settings = false }) => {
                           </select>
                         </div>
                         <div className="input-group">
-                          <label>Height (cm)</label>
-                          <input type="number" name="height" value={userData.height} onChange={handleChange} />
+                          <label htmlFor="profile-height">Height (cm)</label>
+                          <input type="number" name="height" min="30" max="300" step="any" id="profile-height" value={userData.height} onChange={handleChange} />
                         </div>
                         <div className="input-group">
-                          <label>Weight (kg)</label>
-                          <input type="number" name="weight" value={userData.weight} onChange={handleChange} />
+                          <label htmlFor="profile-weight">Weight (kg)</label>
+                          <input type="number" name="weight" min="1" max="500" step="any" id="profile-weight" value={userData.weight} onChange={handleChange} />
                         </div>
                         <div className="input-group full-width">
-                          <label>Allergies (comma separated)</label>
-                          <input type="text" name="allergies" value={userData.allergies} onChange={handleChange} placeholder="e.g. Peanuts, Penicillin" />
+                          <label htmlFor="profile-allergies">Allergies (comma separated)</label>
+                          <input type="text" name="allergies" id="profile-allergies" value={userData.allergies} onChange={handleChange} placeholder="e.g. Peanuts, Penicillin" />
                         </div>
                         <div className="input-group full-width">
-                          <label>Chronic Conditions (comma separated)</label>
-                          <input type="text" name="conditions" value={userData.conditions} onChange={handleChange} placeholder="e.g. Diabetes, Hypertension" />
+                          <label htmlFor="profile-conditions">Chronic Conditions (comma separated)</label>
+                          <input type="text" name="conditions" id="profile-conditions" value={userData.conditions} onChange={handleChange} placeholder="e.g. Diabetes, Hypertension" />
                         </div>
                       </div>
                     </div>
@@ -598,7 +602,8 @@ const UserProfile = ({ settings = false }) => {
       {/* CHANGE PASSWORD MODAL */}
       {showPasswordModal && (
         <div className="pw-modal-overlay" onClick={() => !pwSaving && setShowPasswordModal(false)}>
-          <div className="pw-modal" onClick={(e) => e.stopPropagation()}>
+          <div className="pw-modal" role="dialog" aria-label="Change password" aria-modal="true"
+            onKeyDown={e => { if (e.key === "Escape" && !pwSaving) setShowPasswordModal(false); }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h2><KeyRound size={20} /> Change Password</h2>
               <button
@@ -613,16 +618,16 @@ const UserProfile = ({ settings = false }) => {
 
             <form onSubmit={handlePasswordSubmit} className="pw-form">
               {pwErrors.form && (
-                <div className="pw-form-error">
+                <div className="pw-form-error" role="alert">
                   <AlertCircle size={16} /> {pwErrors.form}
                 </div>
               )}
 
               <div className="input-group">
-                <label>Current Password</label>
+                <label htmlFor="profile-currentPassword">Current Password</label>
                 <input
                   type={showPw ? 'text' : 'password'}
-                  name="currentPassword"
+                  name="currentPassword" autoFocus id="profile-currentPassword"
                   value={pwForm.currentPassword}
                   onChange={handlePwChange}
                   autoComplete="current-password"
@@ -631,10 +636,10 @@ const UserProfile = ({ settings = false }) => {
               </div>
 
               <div className="input-group">
-                <label>New Password</label>
+                <label htmlFor="profile-newPassword">New Password</label>
                 <input
                   type={showPw ? 'text' : 'password'}
-                  name="newPassword"
+                  name="newPassword" id="profile-newPassword"
                   value={pwForm.newPassword}
                   onChange={handlePwChange}
                   autoComplete="new-password"
@@ -643,10 +648,10 @@ const UserProfile = ({ settings = false }) => {
               </div>
 
               <div className="input-group">
-                <label>Confirm New Password</label>
+                <label htmlFor="profile-confirmPassword">Confirm New Password</label>
                 <input
                   type={showPw ? 'text' : 'password'}
-                  name="confirmPassword"
+                  name="confirmPassword" id="profile-confirmPassword"
                   value={pwForm.confirmPassword}
                   onChange={handlePwChange}
                   autoComplete="new-password"
@@ -661,7 +666,7 @@ const UserProfile = ({ settings = false }) => {
 
               <p className="pw-hint">
                 Must be at least 8 characters with an uppercase letter, a lowercase letter,
-                a number, and a special character.
+                a number, and a symbol from @$!%*?&amp;. Changing your password signs out other devices.
               </p>
 
               <div className="pw-actions">

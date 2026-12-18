@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
 const multer = require('multer');
@@ -30,7 +31,7 @@ const avatarStorage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, AVATARS_DIR),
   filename: (req, file, cb) => {
     // Namespaced by user id so a stale file can never be served to someone else.
-    const ext = path.extname(file.originalname).toLowerCase() || '.jpg';
+    const ext = ({ 'image/png': '.png', 'image/webp': '.webp' })[file.mimetype] || '.jpg';
     cb(null, `${req.user._id}-${Date.now()}${ext}`);
   },
 });
@@ -60,6 +61,7 @@ const publicUser = (user) => ({
   phone: user.phone,
   role: user.role,
   avatar: user.avatar,
+  preferences: user.preferences,
   createdAt: user.createdAt,
 });
 
@@ -90,6 +92,15 @@ const register = async (req, res) => {
   } = req.body;
 
   const effectiveRole = role || 'patient';
+  if (!['patient', 'doctor', 'admin'].includes(effectiveRole)) {
+    return res.status(400).json({ success: false, message: 'Invalid account role.' });
+  }
+  if (effectiveRole === 'admin') {
+    const code = process.env.ADMIN_INVITE_CODE;
+    if (!code || code !== req.body.inviteCode) {
+      return res.status(403).json({ success: false, message: 'A valid administrator invitation is required.' });
+    }
+  }
 
   // Check if user already exists
   const existingUser = await User.findOne({ email });
@@ -143,13 +154,7 @@ const register = async (req, res) => {
         // before they become bookable. Unverified doctors are already
         // excluded from GET /api/doctors.
         isVerified: false,
-        availableSlots: [
-          { day: 'Monday', startTime: '09:00', endTime: '16:00' },
-          { day: 'Tuesday', startTime: '09:00', endTime: '16:00' },
-          { day: 'Wednesday', startTime: '09:00', endTime: '16:00' },
-          { day: 'Thursday', startTime: '09:00', endTime: '16:00' },
-          { day: 'Friday', startTime: '09:00', endTime: '16:00' },
-        ],
+        weeklySchedule: [], // Doctors publish availability from My Schedule.
       });
     } else if (effectiveRole === 'admin') {
       profile = await Admin.create({
@@ -195,7 +200,7 @@ const login = async (req, res) => {
   }
 
   // Find user and include password for comparison
-  const user = await User.findOne({ email }).select('+password');
+  const user = await User.findOne({ email }).select('+password +sessionKey');
   if (!user) {
     return res.status(401).json({
       success: false,
@@ -436,7 +441,33 @@ const uploadAvatar = async (req, res) => {
   });
 };
 
+const logoutAll = async (req, res) => {
+  await User.updateOne({ _id: req.user._id }, { $set: { sessionKey: crypto.randomUUID() } });
+  res.json({ success: true, message: 'Signed out on all devices.' });
+};
+
+const updateAccount = async (req, res) => {
+  const changes = {};
+  for (const key of ['fullName', 'phone']) {
+    if (req.body?.[key] !== undefined) changes[key] = req.body[key];
+  }
+  for (const key of ['visitReminders', 'reduceMotion']) {
+    if (req.body?.[key] === undefined) continue;
+    if (typeof req.body[key] !== 'boolean') {
+      return res.status(400).json({ success: false, message: 'Invalid preference.' });
+    }
+    changes['preferences.' + key] = req.body[key];
+  }
+  if (!Object.keys(changes).length) {
+    return res.status(400).json({ success: false, message: 'No supported account changes.' });
+  }
+  const user = await User.findByIdAndUpdate(req.user._id, { $set: changes }, { new: true, runValidators: true });
+  res.json({ success: true, data: publicUser(user) });
+};
+
 module.exports = {
+  updateAccount: asyncHandler(updateAccount),
+  logoutAll: asyncHandler(logoutAll),
   register: asyncHandler(register),
   login: asyncHandler(login),
   getMe: asyncHandler(getMe),

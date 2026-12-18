@@ -12,6 +12,7 @@ const generateToken = (user) => {
       id: user._id,
       email: user.email,
       role: user.role,
+      sessionKey: user.sessionKey,
     },
     JWT_SECRET,
     { expiresIn: JWT_EXPIRE }

@@ -30,9 +30,9 @@ const stringArrayField = (name, label) =>
 
 // Fields shared by both profile endpoints (they both forward to User).
 const userFields = [
-  body('fullName').optional({ values: 'falsy' }).trim()
+  body('fullName').optional().isString().bail().trim()
     .isLength({ min: 2, max: 80 }).withMessage('Full name must be 2-80 characters.'),
-  body('phone').optional({ values: 'falsy' }).trim()
+  body('phone').optional().isString().bail().trim()
     .matches(/^[0-9]{10}$/).withMessage('Phone must be exactly 10 digits.'),
 ];
 
@@ -91,4 +91,4 @@ const updateDoctorProfileValidator = [
     .matches(TIME_24H).withMessage('Slot end time must be in HH:MM 24-hour format.'),
 ];
 
-module.exports = { updatePatientProfileValidator, updateDoctorProfileValidator };
+module.exports = { userFields, updatePatientProfileValidator, updateDoctorProfileValidator };

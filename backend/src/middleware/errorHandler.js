@@ -56,6 +56,9 @@ const errorHandler = (err, req, res, next) => {
       Object.entries(err.errors).map(([field, e]) => [field, e.message])
     );
     message = Object.values(errors)[0] || 'Validation failed.';
+  } else if (err.name === 'VersionError') {
+    status = 409;
+    message = 'This record changed. Refresh and try again.';
   } else if (err.name === 'CastError') {
     // A malformed ObjectId is the client's mistake, not a server fault.
     status = 400;

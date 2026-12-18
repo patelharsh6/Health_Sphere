@@ -65,6 +65,7 @@ const appointmentSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
+    optimisticConcurrency: true,
   }
 );
 
@@ -73,6 +74,12 @@ appointmentSchema.index({ patient: 1, date: -1 });
 appointmentSchema.index({ doctor: 1, date: -1 });
 appointmentSchema.index(
   { doctor: 1, date: 1, time: 1 },
+  { unique: true, partialFilterExpression: { status: { $in: ['pending', 'confirmed'] } } }
+);
+
+// A patient also cannot start two active visits at the same time.
+appointmentSchema.index(
+  { patient: 1, date: 1, time: 1 },
   { unique: true, partialFilterExpression: { status: { $in: ['pending', 'confirmed'] } } }
 );
 

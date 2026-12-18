@@ -1,3 +1,4 @@
+const { userFields } = require('../validators/profileValidators');
 const express = require('express');
 const router = express.Router();
 const {
@@ -7,7 +8,7 @@ const {
   changePassword,
   forgotPassword,
   resetPassword,
-  logout,
+  logout, logoutAll, updateAccount,
   avatarUpload,
   uploadAvatar,
 } = require('../controllers/authController');
@@ -69,6 +70,10 @@ router.use(authLimiter);
  *               hospitalId:
  *                 type: string
  *                 description: Admins only
+ *               inviteCode:
+ *                 type: string
+ *                 writeOnly: true
+ *                 description: Required for administrator registration
  *     responses:
  *       "201":
  *         description: Success
@@ -183,6 +188,8 @@ router.post('/reset-password/:token', credentialsLimiter, resetPasswordValidator
  *         $ref: "#/components/responses/Unauthorized"
  */
 router.get('/me', protect, getMe);
+router.patch('/account', protect, userFields, validate, updateAccount);
+router.post('/logout-all', protect, logoutAll);
 
 // PUT /api/auth/password
 /**

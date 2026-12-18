@@ -24,7 +24,7 @@ const protect = async (req, res, next) => {
     const decoded = verifyToken(token);
 
     // Attach user to request (exclude password)
-    const user = await User.findById(decoded.id).select('+passwordChangedAt');
+    const user = await User.findById(decoded.id).select('+passwordChangedAt +sessionKey');
     if (!user) {
       return res.status(401).json({
         success: false,
@@ -34,6 +34,9 @@ const protect = async (req, res, next) => {
 
     // A password change invalidates every token issued before it, so a stolen
     // token stops working the moment the owner resets their password.
+    if (decoded.sessionKey !== user.sessionKey) {
+      return res.status(401).json({ success: false, message: 'Session expired. Please log in again.' });
+    }
     if (user.passwordChangedAfter(decoded.iat)) {
       return res.status(401).json({
         success: false,

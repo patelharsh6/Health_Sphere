@@ -22,6 +22,9 @@ const chatSessionSchema = new mongoose.Schema(
           type: String,
           required: true,
         },
+        suggestions: [String],
+        isEmergency: Boolean,
+        source: String,
         createdAt: {
           type: Date,
           default: Date.now,
@@ -31,6 +34,7 @@ const chatSessionSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
+    optimisticConcurrency: true,
   }
 );
 

@@ -1,3 +1,4 @@
+const { matchSymptoms } = require('./symptomMatcher');
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 const Disease = require('../models/Disease');
 const Medicine = require('../models/Medicine');
@@ -11,7 +12,7 @@ const DISCLAIMER =
 // Anything on this list short-circuits every other branch, before any model runs.
 const EMERGENCY_KEYWORDS = [
   'chest pain', 'severe bleeding', 'heavy bleeding', 'stroke', 'heart attack',
-  'cannot breathe', "can't breathe", 'cant breathe', 'difficulty breathing',
+  'shortness of breath', 'trouble breathing', 'chest pressure', 'cannot breathe', "can't breathe", 'cant breathe', 'difficulty breathing',
   'unconscious', 'seizure', 'suicide', 'kill myself', 'overdose',
   'coughing blood', 'vomiting blood', 'slurred speech', 'paralysis',
 ];
@@ -29,7 +30,7 @@ const EMERGENCY_REPLY =
 // ──────────────────────────────────────────────
 
 const INTENT_PATTERNS = {
-  greeting: /^\s*(hi|hello|hey|good (morning|afternoon|evening)|namaste)\b/i,
+  greeting: /^\s*(hi|hello|hey|good (morning|afternoon|evening)|namaste)[!.?\s]*$/i,
   medicine: /\b(medicine|medication|drug|tablet|capsule|syrup|dose|dosage|side effect|antibiotic|prescription)\b/i,
   symptom: /\b(i have|i feel|i am having|suffering from|experiencing|pain|ache|fever|cough|cold|nausea|dizzy|rash|swelling)\b/i,
   disease: /\b(disease|condition|illness|what is|tell me about|symptoms? of|causes? of|treatment for|cure for)\b/i,
@@ -59,7 +60,7 @@ const keywords = (message) =>
     .toLowerCase()
     .replace(/[^a-z0-9\s]/g, ' ')
     .split(/\s+/)
-    .filter((w) => w.length > 2 && !STOPWORDS.has(w));
+    .filter((w) => w.length > 2 && w.length < 100 && !STOPWORDS.has(w)).slice(0, 30);
 
 // Escape user input before it becomes a RegExp — otherwise a stray "(" or "*"
 // throws and takes the whole reply down.
@@ -95,9 +96,7 @@ const handleMedicine = async (message) => {
   if (medicine.uses?.length) {
     parts.push('', `**Commonly used for:** ${medicine.uses.slice(0, 5).join(', ')}`);
   }
-  if (medicine.dosage?.adult) {
-    parts.push('', `**Typical adult dose:** ${medicine.dosage.adult}`);
-  }
+
   if (medicine.sideEffects?.common?.length) {
     parts.push('', `**Common side effects:** ${medicine.sideEffects.common.slice(0, 5).join(', ')}`);
   }
@@ -124,33 +123,17 @@ const handleSymptom = async (message) => {
   const words = keywords(message);
   if (!words.length) return null;
 
-  // Same matching approach as POST /api/ai/symptom-check, so the assistant and
-  // the symptom checker never contradict each other.
-  const diseases = await Disease.find({
-    symptoms: { $elemMatch: { $in: words.map((w) => new RegExp(escapeRx(w), 'i')) } },
-  }).select('name slug category severity specialistType symptoms');
-
-  if (!diseases.length) return null;
-
-  const scored = diseases
-    .map((d) => {
-      const matched = (d.symptoms || []).filter((s) =>
-        words.some((w) => s.toLowerCase().includes(w) || w.includes(s.toLowerCase()))
-      );
-      const total = d.symptoms?.length || 1;
-      return { disease: d, matched, score: Math.round((matched.length / total) * 100) };
-    })
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 3);
+  const scored = (await matchSymptoms([message, ...words], { narrative: true })).slice(0, 3);
+  if (!scored.length) return null;
 
   const lines = [
     'Based on what you described, these conditions in our catalog involve similar symptoms:',
     '',
   ];
 
-  scored.forEach(({ disease, matched, score }) => {
+  scored.forEach(({ disease, matchedSymptoms: matched }) => {
     lines.push(
-      `**${disease.name}** — ${score}% symptom overlap (${disease.severity})`,
+      `**${disease.name}**`,
       `  Matched: ${matched.join(', ')}`,
       `  Usually seen by: ${disease.specialistType}`,
       `  Read more: /diseases/${disease.slug}`,
@@ -237,8 +220,7 @@ const NAVIGATION_REPLIES = {
       '2. Upload a PDF or image of your lab report (max 10MB)\n' +
       '3. We extract the lab values and flag anything outside the normal range\n\n' +
       'Analysis runs in the background — the report shows as *processing*, then ' +
-      '*analyzed*, usually within a minute. Only you and doctors you have an ' +
-      'appointment with can ever see it.',
+      '*analyzed* or *failed*. You can also save a file without running analysis.',
     suggestions: [
       'What file types can I upload?',
       'Who can see my reports?',
@@ -249,7 +231,7 @@ const NAVIGATION_REPLIES = {
     reply:
       'Hello! I can help you with:\n\n' +
       '- Understanding **symptoms** and what conditions involve them\n' +
-      '- Looking up **medicines** — uses, dosage, side effects\n' +
+      '- Looking up **medicines** — uses and side effects\n' +
       '- Learning about a **condition** or disease\n' +
       '- Finding your way around — booking doctors, uploading reports\n\n' +
       'What would you like to know?',
@@ -289,6 +271,12 @@ const HANDLER_ORDER = {
  * suggestion chips, and the fallback for every Tier 2 failure mode.
  */
 const rulesEngine = async (message) => {
+  if (/who can (see|access|view) my reports/i.test(message)) {
+    return {
+      reply: 'You, administrators, and doctors with a confirmed or completed appointment with you can access your reports.',
+      suggestions: ['Open my reports'],
+    };
+  }
   const intent = detectIntent(message);
 
   if (NAVIGATION_REPLIES[intent]) return NAVIGATION_REPLIES[intent];
@@ -394,7 +382,7 @@ const geminiEngine = async (message, history) => {
       const model = genAI.getGenerativeModel({
         model: modelName,
         systemInstruction: SYSTEM_PROMPT + context,
-      });
+      }, { timeout: 10000 });
 
       const chat = model.startChat({
         history: mapped.slice(-10),
@@ -407,7 +395,7 @@ const geminiEngine = async (message, history) => {
       if (text) return text;
     } catch (err) {
       lastError = err;
-      console.warn(`Gemini model ${modelName} failed (${err.message}), trying next fallback...`);
+      console.warn('Gemini request failed.');
     }
   }
 
@@ -419,12 +407,12 @@ const geminiEngine = async (message, history) => {
 // ──────────────────────────────────────────────
 
 const isEmergency = (message) => {
-  const lower = String(message).toLowerCase();
+  const lower = String(message).toLowerCase().replace(/[’‘]/g, "'").replace(/[\s-]+/g, ' ');
   return EMERGENCY_KEYWORDS.some((k) => lower.includes(k));
 };
 
 /**
- * @param   {Document} user         User document (mutated to record disclaimer ack)
+ * @param   {Document} user         User document
  * @param   {string}   message      the incoming message
  * @param   {Array}    chatHistory  prior messages in this session
  * @returns {Promise<{reply: string, suggestions: string[], isEmergency: boolean}>}
@@ -434,7 +422,8 @@ const processMessage = async (user, message, chatHistory = []) => {
   if (isEmergency(message)) {
     return {
       reply: EMERGENCY_REPLY,
-      suggestions: ['Find the nearest hospital', 'Show emergency contacts'],
+      suggestions: [],
+      source: 'Emergency guidance',
       isEmergency: true,
     };
   }
@@ -443,26 +432,22 @@ const processMessage = async (user, message, chatHistory = []) => {
   //    if Tier 2 is unconfigured or fails.
   const grounded = await rulesEngine(message);
   let reply = grounded.reply;
+  let source = 'HealthSphere catalog';
 
   // 3. Tier 2 overlays a conversational answer when configured.
-  if (AI_PROVIDER === 'gemini' && GEMINI_API_KEY) {
+  if (AI_PROVIDER === 'gemini' && GEMINI_API_KEY && !grounded.suggestions.includes('Open my reports')) {
     try {
       reply = await geminiEngine(message, chatHistory);
+      source = 'Gemini';
     } catch (error) {
       // Quota exhausted, network down, safety block — fall back silently to the
       // grounded answer rather than failing the request.
-      console.error('Gemini error, falling back to rules engine:', error.message);
+      console.warn('Gemini unavailable. Using catalog reply.');
     }
   }
 
-  // 4. Disclaimer on the first ever reply for this user.
-  if (!user.aiDisclaimerAccepted) {
-    reply += DISCLAIMER;
-    user.aiDisclaimerAccepted = true;
-    await user.save({ validateBeforeSave: false });
-  }
-
-  return { reply, suggestions: grounded.suggestions, isEmergency: false };
+  if (!chatHistory.length && !user.aiDisclaimerAccepted) reply += DISCLAIMER;
+  return { reply, suggestions: grounded.suggestions, isEmergency: false, source };
 };
 
 module.exports = { processMessage, rulesEngine, isEmergency, detectIntent };

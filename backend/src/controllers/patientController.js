@@ -1,7 +1,8 @@
 const Patient = require('../models/Patient');
 const User = require('../models/User');
 const Report = require('../models/Report');
-const { calculateRiskScore } = require('../utils/riskCalculator');
+const Appointment = require('../models/Appointment');
+const { upcomingFilter } = require('../utils/appointmentTime');
 const asyncHandler = require('../utils/asyncHandler');
 
 /**
@@ -120,35 +121,29 @@ const getDashboard = async (req, res) => {
     return res.status(404).json({ success: false, message: 'Patient profile not found.' });
   }
 
-  // Get recent reports
-  const reports = await Report.find({ patient: req.user._id })
-    .sort({ uploadDate: -1 })
-    .limit(5);
+  const owner = { patient: req.user._id };
+  const upcoming = { ...owner, ...upcomingFilter() };
+  const [recentReports, totalReports, totalAppointments, upcomingAppointments, visits, completedVisits] =
+    await Promise.all([
+      Report.find(owner).sort({ uploadDate: -1, _id: -1 }).limit(5)
+        .select('title uploadDate status aiAnalysis.riskLevel aiAnalysis.parametersFound'),
+      Report.countDocuments(owner),
+      Appointment.countDocuments(owner),
+      Appointment.countDocuments(upcoming),
+      Appointment.find(upcoming).sort({ date: 1, time: 1 }).limit(3)
+        .select('doctor reason date time status').populate('doctor', 'fullName'),
+      Appointment.find({ ...owner, status: 'completed' }).sort({ date: -1, time: -1 }).limit(3)
+        .select('doctor reason date time').populate('doctor', 'fullName'),
+    ]);
 
-  // Calculate risk score
-  const riskAssessment = calculateRiskScore(patient, reports);
-
-  // Get appointment count (lazy import to avoid circular)
-  const Appointment = require('../models/Appointment');
-  const upcomingAppointments = await Appointment.countDocuments({
-    patient: req.user._id,
-    date: { $gte: new Date() },
-    status: { $in: ['pending', 'confirmed'] },
-  });
-
-  const totalAppointments = await Appointment.countDocuments({ patient: req.user._id });
-
-  res.status(200).json({
+  res.json({
     success: true,
     data: {
       patient,
-      stats: {
-        totalReports: reports.length,
-        upcomingAppointments,
-        totalAppointments,
-      },
-      riskAssessment,
-      recentReports: reports,
+      stats: { totalReports, upcomingAppointments, totalAppointments },
+      recentReports,
+      visits,
+      completedVisits,
     },
   });
 };

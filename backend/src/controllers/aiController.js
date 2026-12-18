@@ -1,8 +1,12 @@
+const Medicine = require('../models/Medicine');
+const catalogLinks = require('../utils/catalogLinks');
+const { parsePagination, paginated } = require('../utils/paginate');
 const Disease = require('../models/Disease');
 const Doctor = require('../models/Doctor');
 const ChatSession = require('../models/ChatSession');
-const User = require('../models/User');
-const { processMessage } = require('../utils/aiEngine');
+const { matchSymptoms, normalize } = require('../utils/symptomMatcher');
+const searchPattern = require('../utils/searchPattern');
+const { processMessage, isEmergency } = require('../utils/aiEngine');
 const asyncHandler = require('../utils/asyncHandler');
 
 // ──────────────────────────────────────────────
@@ -17,58 +21,17 @@ const asyncHandler = require('../utils/asyncHandler');
 const symptomCheck = async (req, res) => {
   const { symptoms } = req.body;
 
-  if (!symptoms || !Array.isArray(symptoms) || symptoms.length === 0) {
-    return res.status(400).json({
-      success: false,
-      message: 'Please provide an array of symptoms.',
-    });
+  if (!Array.isArray(symptoms) || !symptoms.length || symptoms.length > 20 ||
+      symptoms.some(s => typeof s !== 'string' || s.length > 100 || !normalize(s))) {
+    return res.status(400).json({ success: false, message: 'Enter 1 to 20 symptoms, up to 100 characters each.' });
   }
-
-  // Normalize input
-  const normalizedSymptoms = symptoms.map((s) => s.toLowerCase().trim());
-
-  // Find diseases that match any of the symptoms
-  const diseases = await Disease.find({
-    symptoms: {
-      $elemMatch: {
-        $in: normalizedSymptoms.map((s) => new RegExp(s, 'i')),
-      },
-    },
-  });
-
-  // Calculate match score for each disease
-  const results = diseases.map((disease) => {
-    const matchedSymptoms = disease.symptoms.filter((ds) =>
-      normalizedSymptoms.some((ns) => ds.toLowerCase().includes(ns) || ns.includes(ds.toLowerCase()))
-    );
-
-    const matchScore = Math.round((matchedSymptoms.length / disease.symptoms.length) * 100);
-
-    return {
-      disease: {
-        id: disease._id,
-        name: disease.name,
-        slug: disease.slug,
-        category: disease.category,
-        severity: disease.severity,
-        specialistType: disease.specialistType,
-      },
-      matchedSymptoms,
-      totalSymptoms: disease.symptoms.length,
-      matchScore,
-    };
-  });
-
-  // Sort by match score (highest first)
-  results.sort((a, b) => b.matchScore - a.matchScore);
-
-  res.status(200).json({
+  const urgent = symptoms.some(isEmergency);
+  const results = urgent ? [] : await matchSymptoms(symptoms);
+  res.json({
     success: true,
-    message: results.length > 0
-      ? `Found ${results.length} possible condition(s) based on your symptoms.`
-      : 'No matching conditions found. Please consult a doctor.',
-    disclaimer: 'This is an AI-assisted prediction and NOT a medical diagnosis. Please consult a qualified healthcare professional.',
-    data: results.slice(0, 5), // Top 5 matches
+    isEmergency: urgent,
+    disclaimer: 'This is a catalog comparison, not a medical diagnosis. A match does not estimate your likelihood of having a condition.',
+    data: results.slice(0, 5),
   });
 };
 
@@ -84,7 +47,8 @@ const getDiseaseBySlug = async (req, res) => {
     return res.status(404).json({ success: false, message: 'Disease not found.' });
   }
 
-  res.status(200).json({ success: true, data: disease });
+  const medicineLinks = await catalogLinks(Medicine, disease.relatedMedicines, { isActive: { $ne: false } });
+  res.json({ success: true, data: { ...disease.toObject(), medicineLinks } });
 };
 
 /**
@@ -93,28 +57,23 @@ const getDiseaseBySlug = async (req, res) => {
  * @access  Public
  */
 const getAllDiseases = async (req, res) => {
-  const { category, search } = req.query;
+  const { category, search, severity, sort } = req.query;
   const filter = {};
-
-  if (category && category !== 'All') filter.category = category;
-
-  // DiseaseListing searches names and descriptions, so match both
+  if (category && category !== 'All') filter.category = String(category);
+  if (severity) filter.severity = String(severity);
   if (search) {
-    filter.$or = [
-      { name: { $regex: search, $options: 'i' } },
-      { description: { $regex: search, $options: 'i' } },
-    ];
+    const rx = searchPattern(String(search).trim());
+    filter.$or = ['name', 'description', 'symptoms', 'specialistType'].map(key => ({ [key]: rx }));
   }
 
-  const diseases = await Disease.find(filter)
-    .select('name slug description category severity specialistType symptoms')
-    .sort({ name: 1 });
-
-  res.status(200).json({
-    success: true,
-    count: diseases.length,
-    data: diseases,
-  });
+  const pagination = parsePagination(req.query, { defaultLimit: 12 });
+  const [data, total] = await Promise.all([
+    Disease.find(filter).select('name slug description category severity specialistType symptoms')
+      .sort({ name: sort === 'desc' ? -1 : 1, _id: 1 })
+      .skip(pagination.skip).limit(pagination.limit),
+    Disease.countDocuments(filter),
+  ]);
+  res.json(paginated(data, total, pagination));
 };
 
 /**
@@ -144,9 +103,10 @@ const getDiseaseDoctors = async (req, res) => {
 
 
   const doctors = await Doctor.find({ specialization: disease.specialistType, isVerified: true })
-    .populate('user', 'fullName avatar _id');
+    .select('user specialization experience hospital consultationFee rating totalRatings bio isVerified')
+    .populate({ path: 'user', match: { isActive: true }, select: 'fullName avatar' });
 
-  res.status(200).json({ success: true, data: doctors });
+  res.status(200).json({ success: true, data: doctors.filter(doc => doc.user) });
 };
 
 
@@ -160,54 +120,30 @@ const getDiseaseDoctors = async (req, res) => {
  * @access  Private
  */
 const chat = async (req, res) => {
-  const { message, sessionId } = req.body;
-
-  if (!message) {
-    return res.status(400).json({ success: false, message: 'Message is required.' });
+  const { sessionId } = req.body;
+  const message = typeof req.body.message === 'string' ? req.body.message.trim() : '';
+  if (!message || message.length > 2000 || (sessionId != null &&
+      (typeof sessionId !== 'string' || !/^[a-f0-9]{24}$/i.test(sessionId)))) {
+    return res.status(400).json({ success: false, message: 'Enter a valid message of up to 2,000 characters and a valid conversation.' });
   }
+  const session = sessionId
+    ? await ChatSession.findOne({ _id: sessionId, user: req.user._id })
+    : new ChatSession({ user: req.user._id, title: message.slice(0, 60) });
+  if (!session) return res.status(404).json({ success: false, message: 'Session not found.' });
 
-  const user = await User.findById(req.user._id);
-
-  let session;
-  let chatHistory = [];
-
-  if (sessionId) {
-    session = await ChatSession.findOne({ _id: sessionId, user: req.user._id });
-    if (!session) {
-      return res.status(404).json({ success: false, message: 'Session not found.' });
-    }
-    chatHistory = session.messages;
-  } else {
-    // Create a new session if none provided
-    const title = message.length > 30 ? message.substring(0, 30) + '...' : message;
-    session = await ChatSession.create({
-      user: req.user._id,
-      title: title,
-      messages: [],
-    });
-  }
-
-  // Add user message to session
-  session.messages.push({
-    sender: 'user',
-    text: message,
-  });
-  
-  // Process the message via our AI Engine. Tier 1 is always consulted, so
-  // `suggestions` is populated even when Gemini wrote the reply.
-  const { reply, suggestions, isEmergency } = await processMessage(user, message, chatHistory);
-
-  // Add AI reply to session
-  session.messages.push({
-    sender: 'ai',
-    text: reply,
-  });
-
+  const createdAt = new Date();
+  const { reply, suggestions, isEmergency, source } =
+    await processMessage(req.user, message, session.messages.slice(-10));
+  session.messages.push(
+    { sender: 'user', text: message, createdAt },
+    { sender: 'ai', text: reply, suggestions, isEmergency, source }
+  );
   await session.save();
 
   res.status(200).json({
     success: true,
     sessionId: session._id,
+    source,
     reply,
     suggestions,
     isEmergency,

@@ -1,9 +1,8 @@
-const fs = require('fs');
+const { readReportFile } = require('./reportFile');
 const path = require('path');
-const pdfParse = require('pdf-parse');
+const { PDFParse } = require('pdf-parse');
 const Tesseract = require('tesseract.js');
 const { evaluateParameter, aliasIndex, labRanges } = require('./labRanges');
-const { NODE_ENV } = require('../config/env');
 const { calculateRisk } = require('./riskCalculator');
 
 /**
@@ -21,22 +20,16 @@ const { calculateRisk } = require('./riskCalculator');
 const valueFromLine = (line, matchEnd) => {
   const rest = line.slice(matchEnd);
 
-  // Walk every number after the label and take the first that is not the
-  // left-hand side of a "a - b" range and not a pure unit artefact.
-  const numberRx = /(-?\d+(?:[.,]\d+)?)/g;
-  let m;
-  while ((m = numberRx.exec(rest)) !== null) {
-    const raw = m[1].replace(',', '.');
-    const after = rest.slice(m.index + m[1].length);
-
-    // "13.5 - 17.5" → this number opens a reference range, so skip it.
-    if (/^\s*[-–]\s*\d/.test(after)) continue;
-
-    const num = parseFloat(raw);
-    if (Number.isNaN(num)) continue;
-    return num;
-  }
-  return null;
+  // If only a reference interval is present, neither endpoint is a result.
+  const match = /-?\d+(?:[.,]\d+)?/.exec(rest);
+  if (!match || /[<>≤≥]|\b(?:ref|range|reference)\b/i.test(rest.slice(0, match.index))) return null;
+  const after = rest.slice(match.index + match[0].length);
+  if (/^\s*(?:[-–—]|to)\s*\d/i.test(after)) return null;
+  // A comma followed by three digits can be a thousands separator.
+  // Do not silently convert ambiguous grouped counts into fractions.
+  if (/,\d{3}$/.test(match[0]) || /^,\d/.test(after)) return null;
+  const number = Number(match[0].replace(',', '.'));
+  return Number.isFinite(number) && number >= 0 ? number : null;
 };
 
 /**
@@ -62,15 +55,21 @@ const extractMetrics = (text, sex) => {
     for (const { canonical, alias } of aliasIndex) {
       // First canonical match on a line wins, and each parameter is only
       // captured once (reports often repeat a name in a summary section).
-      if (found.has(canonical)) continue;
 
       // Word-boundary match so "hb" does not fire inside "hba1c".
-      const rx = new RegExp(`\\b${alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+      const rx = new RegExp(`(?<![a-z0-9])${alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9])`, 'i');
       const match = rx.exec(lower);
       if (!match) continue;
+      if (found.has(canonical)) break;
 
       const value = valueFromLine(line, match.index + match[0].length);
-      if (value === null) continue;
+      if (value === null) break;
+      // Skip unsupported scales instead of labeling them with the catalog unit.
+      const tail = line.slice(match.index + match[0].length);
+      const unit = tail.match(/\d(?:[.,]\d+)?\s*(%|[a-zµμ]*\/[a-zµμ]+)/i)?.[1];
+      const unitKey = text => text.toLowerCase().replace(/[µμ]/g, 'u');
+      if (unit && unitKey(unit) !== unitKey(labRanges[canonical].unit)) break;
+      if (/\d\s*(?:x|×)\s*10|\d\s*10\^/i.test(tail)) break;
 
       const result = evaluateParameter(canonical, value, sex);
       found.set(canonical, {
@@ -112,11 +111,12 @@ const applyTrends = (findings, previousFindings = []) => {
   const prior = new Map(
     previousFindings
       .filter((p) => typeof p.numericValue === 'number' && !Number.isNaN(p.numericValue))
-      .map((p) => [p.parameter, p.numericValue])
+      .map((p) => [p.parameter, p])
   );
 
   findings.forEach((f) => {
-    const before = prior.get(f.parameter);
+    const previous = prior.get(f.parameter);
+    const before = previous?.unit === f.unit ? previous?.numericValue : undefined;
     if (before === undefined || typeof f.numericValue !== 'number') {
       f.trend = '';
       return;
@@ -159,49 +159,13 @@ const buildSummary = (findings, riskLevel) => {
   );
 };
 
-/** Recommendations keyed off the specific parameters that came back abnormal. */
-const buildRecommendations = (findings, riskLevel) => {
-  const recs = [];
-  const status = (name) => findings.find((f) => f.parameter === name)?.status;
-  const isHigh = (name) => ['high', 'critical'].includes(status(name));
-  const isLow = (name) => ['low', 'critical'].includes(status(name));
-
-  if (riskLevel === 'critical' || findings.some((f) => f.status === 'critical')) {
-    recs.push('Some values are far outside the normal range — please consult a doctor promptly.');
-  }
-
-  if (isHigh('Blood Sugar (Fasting)') || isHigh('HbA1c')) {
-    recs.push('Blood sugar is elevated. Reduce refined carbohydrates and added sugar, and ask a physician about a diabetes screen.');
-  }
-  if (isHigh('Cholesterol') || isHigh('LDL Cholesterol') || isHigh('Triglycerides')) {
-    recs.push('Your lipid profile is raised. Cut down on fried and processed food and aim for 30 minutes of activity most days.');
-  }
-  if (isLow('Hemoglobin')) {
-    recs.push('Haemoglobin is low, which can indicate anaemia. Iron-rich foods help, but ask a doctor to identify the cause.');
-  }
-  if (isHigh('TSH')) {
-    recs.push('TSH is elevated, which can point to an underactive thyroid. A physician can confirm with a full thyroid panel.');
-  }
-  if (isLow('Vitamin D')) {
-    recs.push('Vitamin D is low. Sensible sun exposure and dietary sources help; ask a doctor about supplementation.');
-  }
-  if (isLow('Vitamin B12')) {
-    recs.push('Vitamin B12 is low. This is common on vegetarian diets — discuss supplementation with a doctor.');
-  }
-  if (isHigh('Creatinine') || isHigh('Urea')) {
-    recs.push('Kidney markers are raised. Stay well hydrated and ask a physician about a follow-up renal panel.');
-  }
-  if (isHigh('SGPT') || isHigh('SGOT')) {
-    recs.push('Liver enzymes are raised. Avoid alcohol and ask a doctor about a follow-up liver panel.');
-  }
-
-  if (!recs.length) {
-    recs.push('All extracted values look normal. Keep up your current diet, activity and sleep routine.');
-  }
-
-  recs.push('This automated analysis is not a diagnosis — please review these results with a qualified doctor.');
-  return recs;
-};
+function buildRecommendations(findings) {
+  if (!findings.length) return ['Check that the original document contains readable lab values. Try a clearer copy or review the original with your clinician.'];
+  const flagged = findings.filter(item => item.status !== 'normal');
+  const recommendations = ['Verify the extracted numbers and units against your original report.'];
+  if (flagged.length) recommendations.push('Ask your clinician about the flagged results and the reference intervals used by your lab.');
+  return recommendations;
+}
 
 /**
  * Read a report file and produce a structured analysis.
@@ -221,32 +185,37 @@ const parseReport = async (filePath, reportType, mimetype, context = {}) => {
 
   try {
     if (ext === '.pdf' || mimetype === 'application/pdf') {
-      const dataBuffer = fs.readFileSync(filePath);
-      const data = await pdfParse(dataBuffer);
-      text = data.text || '';
+      const dataBuffer = await readReportFile(filePath);
+      const parser = new PDFParse({ data: new Uint8Array(dataBuffer) });
+      try {
+        const data = await parser.getText({ pageJoiner: '' });
+        text = data.text || '';
+      } finally {
+        await parser.destroy();
+      }
     } else if (['.jpg', '.jpeg', '.png', '.webp'].includes(ext) || (mimetype || '').startsWith('image/')) {
-      // Tesseract is chatty; only surface its progress in development.
-      const logger = NODE_ENV === 'development' ? undefined : () => {};
-      const { data } = await Tesseract.recognize(filePath, 'eng', { logger });
+      // Worker failures already reject the promise. Suppress the extra asynchronous throw.
+      const { data } = await Tesseract.recognize(await readReportFile(filePath), 'eng', {
+        errorHandler: () => {},
+      });
       text = data.text || '';
     } else {
       // Unsupported type: report it honestly instead of inventing fixture text.
       throw new Error(`Unsupported file type for analysis: ${ext || mimetype || 'unknown'}`);
     }
   } catch (error) {
-    console.error('ParseReport read error:', error.message);
     throw new Error(`Failed to read report: ${error.message}`);
   }
 
   const findings = applyTrends(extractMetrics(text, sex), previousFindings);
-  const { riskScore, riskLevel } = calculateRisk(findings);
+  const { riskScore, riskLevel } = findings.length ? calculateRisk(findings) : { riskScore: null, riskLevel: '' };
 
   return {
     summary: buildSummary(findings, riskLevel),
     riskLevel,
     riskScore,
     findings,
-    recommendations: buildRecommendations(findings, riskLevel),
+    recommendations: buildRecommendations(findings),
     // Lets the UI distinguish "nothing was wrong" from "nothing was readable".
     parametersFound: findings.length,
   };
@@ -255,6 +224,7 @@ const parseReport = async (filePath, reportType, mimetype, context = {}) => {
 module.exports = {
   parseReport,
   // exported for testing
+  buildRecommendations,
   extractMetrics,
   applyTrends,
   valueFromLine,

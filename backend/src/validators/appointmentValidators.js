@@ -14,10 +14,10 @@ const bookAppointmentValidator = [
     .isMongoId().withMessage('Invalid doctor id.'),
 
   body('date').notEmpty().withMessage('Please select a date.')
-    .isISO8601().withMessage('Date must be a valid date.'),
+    .isString().matches(/^\d{4}-\d{2}-\d{2}$/).isISO8601({ strict: true }).withMessage('Date must be a valid date.'),
 
   body('time').notEmpty().withMessage('Please select a time slot.')
-    .matches(TIME_24H).withMessage('Time must be in HH:MM 24-hour format.'),
+    .isString().matches(TIME_24H).withMessage('Time must be in HH:MM 24-hour format.'),
 
   body('reason').optional({ values: 'null' })
     .isString().withMessage('Reason must be text.')
@@ -39,14 +39,14 @@ const updateAppointmentValidator = [
 const rescheduleAppointmentValidator = [
   objectId('id'),
   body('date').notEmpty().withMessage('Please select a date.')
-    .isISO8601().withMessage('Date must be a valid date.'),
+    .isString().matches(/^\d{4}-\d{2}-\d{2}$/).isISO8601({ strict: true }).withMessage('Date must be a valid date.'),
   body('time').notEmpty().withMessage('Please select a time slot.')
-    .matches(TIME_24H).withMessage('Time must be in HH:MM 24-hour format.'),
+    .isString().matches(TIME_24H).withMessage('Time must be in HH:MM 24-hour format.'),
 ];
 
 const completeAppointmentValidator = [
   objectId('id'),
-  body('prescription').notEmpty().withMessage('Prescription is required to complete an appointment.')
+  body('prescription').optional()
     .isString().withMessage('Prescription must be text.')
     .isLength({ max: 2000 }).withMessage('Prescription must be 2000 characters or fewer.'),
   body('notes').optional({ values: 'null' })

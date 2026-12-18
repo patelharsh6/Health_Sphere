@@ -52,6 +52,11 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    sessionKey: { type: String, select: false },
+    preferences: {
+      visitReminders: { type: Boolean, default: true },
+      reduceMotion: { type: Boolean, default: false },
+    },
     passwordChangedAt: {
       type: Date,
       select: false,
@@ -83,6 +88,9 @@ userSchema.pre('save', function (next) {
   if (this.isModified('password') && !this.isNew) {
     // Backdate a second: the JWT is often signed in the same tick as the save,
     // which would otherwise make the fresh token look older than the change.
+    this.sessionKey = crypto.randomUUID();
+    this.resetPasswordToken = undefined;
+    this.resetPasswordExpire = undefined;
     this.passwordChangedAt = new Date(Date.now() - 1000);
   }
   next();

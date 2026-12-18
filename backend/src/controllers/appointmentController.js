@@ -1,3 +1,7 @@
+const searchPattern = require('../utils/searchPattern');
+const User = require('../models/User');
+const { slotStart, upcomingFilter, clinicNow } = require('../utils/appointmentTime');
+const { parsePagination, paginated } = require('../utils/paginate');
 const Appointment = require('../models/Appointment');
 const Doctor = require('../models/Doctor');
 const DoctorPatientLink = require('../models/DoctorPatientLink');
@@ -30,7 +34,7 @@ const bookAppointment = async (req, res) => {
     // them from the directory — without this check anyone holding a profile id
     // could still book a doctor whose medical license was never approved,
     // which defeats the whole verification gate.
-    if (!doctor.isVerified) {
+    if (!doctor.isVerified || !await User.exists({ _id: doctor.user, isActive: true })) {
       return res.status(403).json({
         success: false,
         message: 'This doctor is not yet verified and cannot accept appointments.',
@@ -38,9 +42,7 @@ const bookAppointment = async (req, res) => {
     }
 
     // Check if past date
-    const appointmentDateStr = new Date(date).toISOString().split('T')[0];
-    const todayStr = new Date().toISOString().split('T')[0];
-    if (appointmentDateStr < todayStr) {
+    if (slotStart(date, time) <= new Date()) {
       return res.status(400).json({ success: false, message: 'Cannot book an appointment in the past.' });
     }
 
@@ -48,7 +50,7 @@ const bookAppointment = async (req, res) => {
     const openBookings = await Appointment.countDocuments({
       patient: req.user._id,
       doctor: doctor.user,
-      status: { $in: ['pending', 'confirmed'] }
+      ...upcomingFilter(),
     });
     if (openBookings >= 2) {
       return res.status(400).json({ success: false, message: 'You already have the maximum allowed open bookings with this doctor.' });
@@ -67,7 +69,7 @@ const bookAppointment = async (req, res) => {
     }
 
     // Check if slot is within weekly schedule
-    const dayOfWeek = new Date(date).toLocaleDateString('en-US', { weekday: 'long' });
+    const dayOfWeek = new Date(date).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
     const daySchedule = doctor.weeklySchedule?.find(s => s.day === dayOfWeek);
 
     if (!daySchedule || !daySchedule.enabled || !daySchedule.slots?.includes(time)) {
@@ -102,9 +104,9 @@ const bookAppointment = async (req, res) => {
       data: appointment,
     });
   } catch (error) {
-    // The partial unique index on { doctor, date, time } is what actually wins
-    // the double-booking race; the earlier findOne check only narrows it.
+    // Active doctor and patient slots are protected by partial unique indexes.
     if (error.code === 11000) {
+      if (error.keyPattern?.patient) throw ApiError.conflict('You already have an appointment at this time. Choose another slot.');
       throw ApiError.conflict('This time slot is already booked. Please choose another.');
     }
     throw error;
@@ -117,7 +119,9 @@ const bookAppointment = async (req, res) => {
  * @access  Private
  */
 const getMyAppointments = async (req, res) => {
-  const { status, page = 1, limit = 10 } = req.query;
+  const { status, search, date } = req.query;
+  const pagination = parsePagination(req.query);
+  const { skip, limit } = pagination;
   const filter = {};
 
   // Filter by role
@@ -127,27 +131,63 @@ const getMyAppointments = async (req, res) => {
     filter.doctor = req.user._id;
   }
 
-  if (status) {
-    filter.status = status;
+  if (status === 'today') {
+    filter.date = new Date(clinicNow().date);
+    filter.status = { $in: ['pending', 'confirmed'] };
+  } else if (status === 'upcoming') Object.assign(filter, upcomingFilter());
+  else if (status === 'past') {
+    const active = upcomingFilter();
+    filter.status = active.status;
+    filter.$nor = active.$or;
+  } else if (status) filter.status = status;
+
+  if (req.user.role === 'patient') {
+    if (date) {
+      if (typeof date !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(date) ||
+          !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) {
+        return res.status(400).json({ success: false, message: 'Choose a valid appointment date.' });
+      }
+      filter.$and = [{ date: new Date(date) }];
+    }
+    if (typeof search === 'string' && search.trim()) {
+      const rx = searchPattern(search.trim());
+      const ids = await Appointment.distinct('doctor', { patient: req.user._id });
+      const [names, profiles] = await Promise.all([
+        User.distinct('_id', { _id: { $in: ids }, fullName: rx }),
+        Doctor.distinct('user', { user: { $in: ids }, $or: [{ hospital: rx }, { specialization: rx }] }),
+      ]);
+      filter.doctor = { $in: [...names, ...profiles] };
+    }
   }
 
-  const skip = (page - 1) * limit;
   const total = await Appointment.countDocuments(filter);
 
   const appointments = await Appointment.find(filter)
     .populate('patient', 'fullName email phone')
     .populate('doctor', 'fullName email phone')
-    .sort({ date: -1 })
+    .sort(['upcoming', 'today'].includes(status) ? { date: 1, time: 1, _id: 1 } : { date: -1, time: -1, _id: -1 })
     .skip(skip)
-    .limit(parseInt(limit));
+    .limit(limit)
+    .lean();
 
-  res.status(200).json({
-    success: true,
-    count: total,
-    page: parseInt(page),
-    pages: Math.ceil(total / limit),
-    data: appointments,
-  });
+  if (req.user.role === 'patient' && appointments.length) {
+    const ids = appointments.map(a => a.doctor?._id).filter(Boolean);
+    const [doctors, active] = await Promise.all([
+      Doctor.find({ user: { $in: ids } }).select('user hospital specialization isVerified slotDuration').lean(),
+      User.distinct('_id', { _id: { $in: ids }, isActive: true }),
+    ]);
+    const activeIds = new Set(active.map(String));
+    const profiles = new Map(doctors.map(d => [String(d.user), d]));
+    for (const visit of appointments) {
+      const id = String(visit.doctor?._id);
+      const profile = profiles.get(id);
+      if (profile?.isVerified && activeIds.has(id)) visit.doctorProfileId = profile._id;
+      visit.hospital = profile?.hospital;
+      visit.specialization = profile?.specialization;
+      visit.slotDuration = profile?.slotDuration;
+    }
+  }
+  res.json(paginated(appointments, total, pagination));
 };
 
 /**
@@ -201,6 +241,12 @@ const updateAppointment = async (req, res) => {
     });
   }
 
+  if (status && status !== appointment.status && ['completed', 'cancelled'].includes(appointment.status)) {
+    return res.status(409).json({ success: false, message: 'This visit is already closed.' });
+  }
+  if (status === 'completed' && slotStart(appointment.date, appointment.time) > new Date()) {
+    return res.status(400).json({ success: false, message: 'This visit has not started yet.' });
+  }
   if (status) appointment.status = status;
   if (prescription !== undefined) appointment.prescription = prescription;
   if (notes !== undefined) appointment.notes = notes;
@@ -239,14 +285,13 @@ const cancelAppointment = async (req, res) => {
     return res.status(400).json({ success: false, message: 'Appointment already cancelled.' });
   }
 
-  // Patient cancellation policy (24 hours)
+  if (appointment.status === 'completed') {
+    return res.status(400).json({ success: false, message: 'Completed visits cannot be cancelled.' });
+  }
+
   if (req.user.role === 'patient') {
     const now = new Date();
-    const apptDateTime = new Date(appointment.date);
-    const [h, m] = appointment.time.match(/\d+/g);
-    const isPM = appointment.time.includes('PM');
-    apptDateTime.setHours((parseInt(h) % 12) + (isPM ? 12 : 0), parseInt(m));
-    
+    const apptDateTime = slotStart(appointment.date, appointment.time);
     const diffHours = (apptDateTime - now) / (1000 * 60 * 60);
     if (diffHours < 24) {
       return res.status(400).json({ success: false, message: 'Appointments cannot be cancelled within 24 hours.' });
@@ -255,8 +300,8 @@ const cancelAppointment = async (req, res) => {
 
   appointment.status = 'cancelled';
   appointment.cancelledBy = req.user._id;
-  if (req.body.cancellationReason && req.user.role !== 'patient') {
-    appointment.cancellationReason = req.body.cancellationReason;
+  if (req.body?.cancellationReason) {
+    appointment.cancellationReason = req.body.cancellationReason.trim();
   }
   
   await appointment.save();
@@ -274,8 +319,7 @@ const cancelAppointment = async (req, res) => {
  * @access  Private
  */
 const getTodayAppointments = async (req, res) => {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  const today = new Date(clinicNow().date);
   const tomorrow = new Date(today);
   tomorrow.setDate(tomorrow.getDate() + 1);
 
@@ -323,25 +367,33 @@ const rescheduleAppointment = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Only pending or confirmed appointments can be rescheduled.' });
     }
 
-    const appointmentDateStr = new Date(date).toISOString().split('T')[0];
-    const todayStr = new Date().toISOString().split('T')[0];
-    if (appointmentDateStr < todayStr) {
+    if (slotStart(date, time) <= new Date()) {
       return res.status(400).json({ success: false, message: 'Cannot reschedule to a past date.' });
     }
 
+    if (slotStart(appointment.date, appointment.time) <= new Date()) {
+      return res.status(400).json({ success: false, message: 'This appointment has already started.' });
+    }
     const doctor = await Doctor.findOne({ user: appointment.doctor });
+    if (!doctor?.isVerified || !await User.exists({ _id: doctor.user, isActive: true })) {
+      return res.status(400).json({ success: false, message: 'Doctor unavailable.' });
+    }
     
     const isBlocked = doctor.blockedDates?.some(blockedDate => 
-      new Date(blockedDate).toISOString().split('T')[0] === appointmentDateStr
+      new Date(blockedDate).toISOString().split('T')[0] === date
     );
     if (isBlocked) {
       return res.status(400).json({ success: false, message: 'Doctor is not available on this date.' });
     }
 
-    const dayOfWeek = new Date(date).toLocaleDateString('en-US', { weekday: 'long' });
+    const dayOfWeek = new Date(date).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
     const daySchedule = doctor.weeklySchedule?.find(s => s.day === dayOfWeek);
     if (!daySchedule || !daySchedule.enabled || !daySchedule.slots?.includes(time)) {
       return res.status(400).json({ success: false, message: 'This time slot is not available.' });
+    }
+
+    if (appointment.date.toISOString().slice(0, 10) === date && appointment.time === time) {
+      return res.status(400).json({ success: false, message: 'Choose a different appointment time.' });
     }
 
     appointment.auditTrail.push({
@@ -364,6 +416,7 @@ const rescheduleAppointment = async (req, res) => {
     });
   } catch (error) {
     if (error.code === 11000) {
+      if (error.keyPattern?.patient) throw ApiError.conflict('You already have an appointment at this time. Choose another slot.');
       throw ApiError.conflict('This time slot is already booked.');
     }
     throw error;
@@ -383,6 +436,9 @@ const confirmAppointment = async (req, res) => {
     return res.status(403).json({ success: false, message: 'Not authorized.' });
   }
 
+  if (['completed', 'cancelled'].includes(appointment.status)) {
+    return res.status(409).json({ success: false, message: 'This visit is already closed.' });
+  }
   appointment.status = 'confirmed';
   await appointment.save();
 
@@ -403,6 +459,12 @@ const completeAppointment = async (req, res) => {
     return res.status(403).json({ success: false, message: 'Not authorized.' });
   }
 
+  if (['completed', 'cancelled'].includes(appointment.status)) {
+    return res.status(409).json({ success: false, message: 'This visit is already closed.' });
+  }
+  if (slotStart(appointment.date, appointment.time) > new Date()) {
+    return res.status(400).json({ success: false, message: 'This visit has not started yet.' });
+  }
   appointment.status = 'completed';
   if (prescription) appointment.prescription = prescription;
   if (notes !== undefined) appointment.notes = notes;

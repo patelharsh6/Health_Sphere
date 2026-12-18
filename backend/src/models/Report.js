@@ -25,6 +25,7 @@ const reportSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    doctorName: { type: String, trim: true },
     labName: {
       type: String,
       default: 'Unknown Lab',
