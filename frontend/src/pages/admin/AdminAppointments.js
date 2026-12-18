@@ -1,51 +1,12 @@
-import React, { useState, useEffect } from 'react';
-import { Calendar, CheckCircle, XCircle, Clock, AlertCircle, Loader } from 'lucide-react';
+import { AdminFilters, useAdminList } from './AdminList';
+import { Calendar, CheckCircle, XCircle, Clock } from 'lucide-react';
 import { adminAPI } from '../../services/api';
 import './Admin.css';
-import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../../context/AuthContext';
 import AdminNav from './AdminNav';
 
 const AdminAppointments = () => {
-  const { user, isAuthenticated, loading: authLoading } = useAuth();
-  const navigate = useNavigate();
-  const [appointments, setAppointments] = useState([]);
-  const [loading, setLoading] = useState(true);
-
-  const fetchAppointments = async () => {
-    try {
-      const res = await adminAPI.getAppointments();
-      if (res.data.success) {
-        setAppointments(res.data.data);
-      }
-    } catch (err) {
-      console.error("Failed to load appointments", err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (authLoading) return;
-    if (!isAuthenticated) {
-      navigate('/login');
-      return;
-    }
-    if (user?.role !== 'admin') {
-      navigate('/dashboard');
-      return;
-    }
-    fetchAppointments();
-  }, [isAuthenticated, authLoading, user, navigate]);
-
-  if (loading) {
-    return (
-      <div className="admin-page" style={{ textAlign: 'center', padding: '60px' }}>
-        <Loader size={36} style={{ animation: 'spin 1s linear infinite', color: '#0d9488' }} />
-        <p style={{ marginTop: '16px', color: '#64748b' }}>Loading appointments...</p>
-      </div>
-    );
-  }
+  const list = useAdminList(adminAPI.getAppointments);
+  const appointments = list.result?.data || [];
 
   return (
     <div className="admin-page">
@@ -56,7 +17,8 @@ const AdminAppointments = () => {
       </div>
 
       <div className="admin-card">
-        <div className="admin-table-container">
+        <AdminFilters list={list} />
+        {!list.busy && list.result && <div className="admin-table-container">
           <table className="admin-table">
             <thead>
               <tr>
@@ -70,8 +32,8 @@ const AdminAppointments = () => {
               {appointments.map(app => (
                 <tr key={app._id}>
                   <td>
-                    <strong>{new Date(app.date).toLocaleDateString()}</strong>
-                    <div className="text-sm text-muted">{app.time || app.timeSlot || 'Scheduled Time'}</div>
+                    <strong>{new Date(app.date).toLocaleDateString('en-IN', { timeZone: 'UTC' })}</strong>
+                    <div className="text-sm text-muted">{app.time} IST</div>
                   </td>
                   <td>{app.patient?.fullName || 'Unknown Patient'}</td>
                   <td>Dr. {app.doctor?.fullName || 'Unknown Doctor'}</td>
@@ -88,7 +50,7 @@ const AdminAppointments = () => {
           {appointments.length === 0 && (
             <p className="text-center py-4 text-muted">No appointments found.</p>
           )}
-        </div>
+        </div>}
       </div>
     </div>
   );

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Users, UserPlus, Activity, FileText, CheckCircle, Clock, XCircle, LayoutDashboard, Loader } from 'lucide-react';
+import { Users, UserPlus, Activity, FileText, LayoutDashboard, Loader } from 'lucide-react';
 import { adminAPI } from '../../services/api';
 import './Admin.css';
 import { Link, useNavigate } from 'react-router-dom';
@@ -12,6 +12,8 @@ const AdminDashboard = () => {
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
 
+  const [revision, setRevision] = useState(0);
+  const reload = () => setRevision(n => n + 1);
   useEffect(() => {
     if (authLoading) return;
     if (!isAuthenticated) {
@@ -23,20 +25,23 @@ const AdminDashboard = () => {
       return;
     }
 
+    let current = true;
+    setLoading(true);
     const fetchStats = async () => {
       try {
         const res = await adminAPI.getStats();
-        if (res.data.success) {
+        if (current && res.data.success && res.data.data?.today) {
           setStats(res.data.data);
         }
       } catch (err) {
-        console.error("Failed to load admin stats", err);
+        if (current) setStats(null);
       } finally {
-        setLoading(false);
+        if (current) setLoading(false);
       }
     };
     fetchStats();
-  }, [isAuthenticated, authLoading, user, navigate]);
+    return () => { current = false; };
+  }, [isAuthenticated, authLoading, user, navigate, revision]);
 
   if (loading) {
     return (
@@ -47,12 +52,21 @@ const AdminDashboard = () => {
     );
   }
 
+  if (!stats) return <main className="admin-page">
+    <AdminNav /><div role="alert" className="staff-feedback">Could not load statistics. <button onClick={reload}>Retry</button></div>
+  </main>;
+
   return (
     <div className="admin-page">
       <AdminNav />
       <div className="admin-header">
         <h1><LayoutDashboard className="text-primary mr-2" /> Admin Dashboard</h1>
-        <p>Platform Overview and Statistics</p>
+        <div className="staff-controls">
+          <button onClick={reload}>Refresh statistics</button>
+          <Link to="/admin/doctors">{stats.users.pendingDoctors} awaiting verification</Link>
+          <Link to="/admin/users?status=suspended">{stats.users.suspended} suspended accounts</Link>
+          <Link to={'/admin/appointments?date=' + stats.today.date}>{stats.today.count} appointments today (all statuses)</Link>
+        </div>
       </div>
 
       <div className="admin-grid">
@@ -88,9 +102,11 @@ const AdminDashboard = () => {
               {Object.values(stats?.appointments || {}).reduce((a, b) => a + b, 0)}
             </p>
             <div className="stats-sub badges">
-              <span className="badge warning"><Clock size={12}/> {stats?.appointments?.pending || 0}</span>
-              <span className="badge success"><CheckCircle size={12}/> {stats?.appointments?.completed || 0}</span>
-              <span className="badge danger"><XCircle size={12}/> {stats?.appointments?.cancelled || 0}</span>
+              {['pending', 'confirmed', 'completed', 'cancelled'].map(status => (
+                <Link key={status} className="admin-link" to={'/admin/appointments?status=' + status}>
+                  {stats.appointments[status] || 0} {status}
+                </Link>
+              ))}
             </div>
           </div>
         </div>

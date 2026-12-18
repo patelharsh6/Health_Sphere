@@ -12,14 +12,18 @@ const AdminDoctors = () => {
   const [doctors, setDoctors] = useState([]);
   const [loading, setLoading] = useState(true);
 
+  const [failed, setFailed] = useState(false);
+  const [saving, setSaving] = useState(false);
   const fetchPendingDoctors = async () => {
     try {
+      setLoading(true);
+      setFailed(false);
       const res = await adminAPI.getPendingDoctors();
       if (res.data.success) {
         setDoctors(res.data.data);
       }
     } catch (err) {
-      console.error("Failed to load doctors", err);
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -41,10 +45,13 @@ const AdminDoctors = () => {
   const handleVerify = async (id) => {
     if (!window.confirm('Verify this doctor\'s medical license? They will be immediately available for appointments.')) return;
     try {
+      setSaving(true);
       await adminAPI.verifyDoctor(id);
       fetchPendingDoctors();
     } catch (err) {
-      alert('Failed to verify doctor.');
+      alert(err.response?.data?.message || 'Failed to verify doctor.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -66,7 +73,8 @@ const AdminDoctors = () => {
       </div>
 
       <div className="admin-card">
-        {doctors.length === 0 ? (
+        {failed ? <p role="alert">Could not load approvals. <button onClick={fetchPendingDoctors}>Retry</button></p>
+          : doctors.length === 0 ? (
           <div className="empty-state">
             <CheckCircle size={48} className="text-green mb-3" />
             <h3>All caught up!</h3>
@@ -105,9 +113,10 @@ const AdminDoctors = () => {
                     <td className="actions">
                       <button 
                         className="action-btn small btn-primary"
+                        disabled={saving || !doc.user?.isActive}
                         onClick={() => handleVerify(doc._id)}
                       >
-                        <CheckCircle size={14} /> Verify & Approve
+                        <CheckCircle size={14} /> {doc.user?.isActive ? 'Verify & Approve' : 'Account inactive'}
                       </button>
                     </td>
                   </tr>

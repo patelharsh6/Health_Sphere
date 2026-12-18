@@ -1,10 +1,9 @@
 import axios from 'axios';
 
-const isLocalhost = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
-
-const API_BASE_URL = isLocalhost
-  ? 'http://localhost:5000/api'
-  : (process.env.REACT_APP_API_URL || 'https://health-sphere-backend.vercel.app/api');
+const API_BASE_URL = (process.env.REACT_APP_API_URL ||
+  (process.env.NODE_ENV === 'production'
+    ? 'https://health-sphere-iikq.onrender.com/api'
+    : 'http://localhost:5000/api')).replace(/\/+$/, '');
 
 // Static files (avatars) are served from the server root, not under /api.
 export const ASSET_BASE_URL = API_BASE_URL.replace(/\/api\/?$/, '');
@@ -126,8 +125,11 @@ export const appointmentAPI = {
 // REPORT ENDPOINTS
 // ═══════════════════════════════════════
 export const reportAPI = {
-  upload: (formData) =>
+  getPendingReviews: () => api.get('/reports/pending-review'),
+  review: (id, comments) => api.put('/reports/' + id + '/review', { comments }),
+  upload: (formData, onUploadProgress) =>
     api.post('/reports/upload', formData, {
+      onUploadProgress,
       headers: { 'Content-Type': 'multipart/form-data' },
     }),
   getMyReports: (params) => api.get('/reports', { params }),
@@ -135,7 +137,7 @@ export const reportAPI = {
   delete: (id) => api.delete(`/reports/${id}`),
   reanalyze: (id) => api.post(`/reports/${id}/reanalyze`),
   getTrends: (id) => api.get(`/reports/${id}/trends`),
-  getFileUrl: (id) => `${API_BASE_URL}/reports/${id}/file`,
+  getFile: (id) => api.get(`/reports/${id}/file`, { responseType: 'blob' }),
 };
 
 // ═══════════════════════════════════════
@@ -167,12 +169,12 @@ export const medicineAPI = {
 // ═══════════════════════════════════════
 export const adminAPI = {
   getStats: () => api.get('/admin/stats'),
-  getUsers: () => api.get('/admin/users'),
+  getUsers: params => api.get('/admin/users', { params }),
   updateUserStatus: (id, isActive) => api.put(`/admin/users/${id}/status`, { isActive }),
   deleteUser: (id) => api.delete(`/admin/users/${id}`),
   getPendingDoctors: () => api.get('/admin/doctors/pending'),
   verifyDoctor: (id) => api.put(`/admin/doctors/${id}/verify`),
-  getAppointments: () => api.get('/admin/appointments'),
+  getAppointments: params => api.get('/admin/appointments', { params }),
   getDiseases: () => api.get('/admin/content/diseases'),
   createDisease: (data) => api.post('/admin/content/diseases', data),
   deleteDisease: (id) => api.delete(`/admin/content/diseases/${id}`),

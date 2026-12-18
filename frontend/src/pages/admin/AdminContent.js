@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { FileText, Trash2, PlusCircle, Loader } from 'lucide-react';
+import { FileText, Trash2, PlusCircle } from 'lucide-react';
 import { adminAPI } from '../../services/api';
 import './Admin.css';
 import { useNavigate } from 'react-router-dom';
@@ -14,18 +14,24 @@ const AdminContent = () => {
   const [medicines, setMedicines] = useState([]);
   const [loading, setLoading] = useState(true);
 
+  const [options, setOptions] = useState({});
+  const [failed, setFailed] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [search, setSearch] = useState('');
   const fetchContent = async () => {
     setLoading(true);
+    setFailed(false);
     try {
-      if (activeTab === 'diseases') {
-        const res = await adminAPI.getDiseases();
-        if (res.data.success) setDiseases(res.data.data);
-      } else {
-        const res = await adminAPI.getMedicines();
-        if (res.data.success) setMedicines(res.data.data);
+      const { data } = activeTab === 'diseases' ? await adminAPI.getDiseases() : await adminAPI.getMedicines();
+      if (!Array.isArray(data.categories) || (activeTab === 'medicines' && !Array.isArray(data.types))) {
+        setFailed(true);
+        return;
       }
-    } catch (err) {
-      console.error("Failed to load content", err);
+      setOptions({ categories: data.categories, types: data.types });
+      if (activeTab === 'diseases') setDiseases(data.data);
+      else setMedicines(data.data);
+    } catch {
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -59,31 +65,9 @@ const AdminContent = () => {
     }
   };
 
-  const handleCreatePrompt = async () => {
-    const name = window.prompt(`Enter new ${activeTab === 'diseases' ? 'Disease' : 'Medicine'} Name:`);
-    if (!name) return;
-    
-    // Very basic creation payload to seed DB. 
-    // In production, this would open a rich form modal.
-    const payload = {
-      name,
-      slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, ''),
-      description: 'Pending description',
-      category: 'General',
-      specialistType: 'General Physician'
-    };
-
-    try {
-      if (activeTab === 'diseases') {
-        await adminAPI.createDisease(payload);
-      } else {
-        await adminAPI.createMedicine({ ...payload, manufacturer: 'Unknown' });
-      }
-      fetchContent();
-    } catch (err) {
-      alert('Failed to create item.');
-    }
-  };
+  const entries = (activeTab === 'diseases' ? diseases : medicines)
+    .filter(item => [item.name, item.category, item.genericName].some(value =>
+      value?.toLowerCase().includes(search.trim().toLowerCase())));
 
   return (
     <div className="admin-page">
@@ -98,23 +82,30 @@ const AdminContent = () => {
           <div className="tabs" style={{ display: 'flex', gap: '1rem' }}>
             <button 
               className={`action-btn ${activeTab === 'diseases' ? 'btn-primary' : 'btn-outline'}`}
-              onClick={() => setActiveTab('diseases')}
+              disabled={loading} onClick={() => { setActiveTab('diseases'); setSearch(''); }}
             >
               Diseases
             </button>
             <button 
               className={`action-btn ${activeTab === 'medicines' ? 'btn-primary' : 'btn-outline'}`}
-              onClick={() => setActiveTab('medicines')}
+              disabled={loading} onClick={() => { setActiveTab('medicines'); setSearch(''); }}
             >
               Medicines
             </button>
           </div>
-          <button className="action-btn btn-secondary" onClick={handleCreatePrompt}>
+          <button className="action-btn btn-secondary" disabled={loading || failed} onClick={() => setAdding(true)}>
             <PlusCircle size={16} /> Add New Entry
           </button>
         </div>
 
-        {loading ? (
+        {adding && <CatalogForm medicine={activeTab === 'medicines'} options={options}
+          close={() => setAdding(false)} saved={() => { setAdding(false); setSearch(''); fetchContent(); }} />}
+        <div className="staff-controls">
+          <input type="search" aria-label="Search catalog" placeholder="Name or category" value={search}
+            onChange={e => setSearch(e.target.value)} />
+        </div>
+        {failed ? <p role="alert">Could not load the catalog. <button onClick={fetchContent}>Retry</button></p>
+          : loading ? (
           <div className="loading py-4">Loading content...</div>
         ) : (
           <div className="admin-table-container">
@@ -127,7 +118,7 @@ const AdminContent = () => {
                 </tr>
               </thead>
               <tbody>
-                {(activeTab === 'diseases' ? diseases : medicines).map(item => (
+                {entries.map(item => (
                   <tr key={item._id}>
                     <td>
                       <strong>{item.name}</strong>
@@ -146,7 +137,7 @@ const AdminContent = () => {
                 ))}
               </tbody>
             </table>
-            {(activeTab === 'diseases' ? diseases : medicines).length === 0 && (
+            {entries.length === 0 && (
               <p className="text-center py-4 text-muted">No entries found.</p>
             )}
           </div>
@@ -155,5 +146,65 @@ const AdminContent = () => {
     </div>
   );
 };
+
+function CatalogForm({ medicine, options, close, saved }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function submit(event) {
+    event.preventDefault();
+    const fields = Object.fromEntries(new FormData(event.currentTarget));
+    for (const key of Object.keys(fields)) fields[key] = fields[key].trim();
+    if (Object.values(fields).some(value => !value)) {
+      setError('Complete all fields before publishing.');
+      return;
+    }
+    setBusy(true);
+    try {
+      if (medicine) {
+        fields.prescriptionRequired = fields.prescriptionRequired === 'yes';
+        await adminAPI.createMedicine(fields);
+      } else {
+        fields.symptoms = fields.symptoms.split(',').map(value => value.trim()).filter(Boolean);
+        await adminAPI.createDisease(fields);
+      }
+      saved();
+    } catch (err) {
+      setError(err.response?.data?.message || 'Could not publish entry.');
+      setBusy(false);
+    }
+  }
+
+  return <dialog className="staff-dialog" aria-label="New catalog entry"
+    ref={node => { if (node && !node.open) node.showModal(); }}
+    onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
+    <h2>Add {medicine ? 'medicine' : 'disease'}</h2>
+    <form className="staff-form" onSubmit={submit}>
+      <label>Name<input required name="name" /></label>
+      <label>Category<select name="category" required defaultValue="">
+        <option value="">Select category</option>
+        {options.categories.map(value => <option key={value}>{value}</option>)}
+      </select></label>
+      {medicine ? <>
+        <label>Generic name<input required name="genericName" /></label>
+        <label>Summary<input required name="summary" /></label>
+        <label>Type<select required name="type" defaultValue="">
+          <option value="">Choose type</option>
+          {options.types.map(value => <option key={value}>{value}</option>)}
+        </select></label>
+        <label>Prescription required<select required name="prescriptionRequired" defaultValue="">
+          <option value="">Select</option><option value="yes">Yes</option><option value="no">No</option>
+        </select></label>
+      </> : <>
+        <label>Specialist<input name="specialistType" required /></label>
+        <label>Symptoms (comma separated)<input name="symptoms" required /></label>
+      </>}
+      <label>Description<textarea name="description" required /></label>
+      {error && <p role="alert">{error}</p>}
+      <button className="btn-primary" disabled={busy}>{busy ? 'Publishing…' : 'Publish entry'}</button>
+      <button type="button" className="btn-outline" disabled={busy} onClick={close}>Cancel</button>
+    </form>
+  </dialog>;
+}
 
 export default AdminContent;
