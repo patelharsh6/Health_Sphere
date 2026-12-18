@@ -1,9 +1,10 @@
+import { supportEmail } from '../layouts/navigation';
 import React, { useState } from 'react';
 import { 
   ShieldCheck, Activity, Stethoscope, Heart, 
-  HelpCircle, Mail, Phone, MapPin, AlertTriangle, 
-  CheckCircle, FileText, ChevronDown, ChevronUp, Bot,
-  Send, Clock, Sparkles
+  HelpCircle, Mail, AlertTriangle,
+  FileText, ChevronDown, ChevronUp, Bot,
+  Send, Sparkles
 } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import './InfoPage.css';
@@ -16,7 +17,6 @@ const InfoPage = () => {
   const [openFaq, setOpenFaq] = useState(null);
 
   // Contact form state
-  const [contactSubmitted, setContactSubmitted] = useState(false);
   const [contactForm, setContactForm] = useState({ name: '', email: '', subject: '', message: '' });
 
   const toggleFaq = (idx) => {
@@ -25,11 +25,9 @@ const InfoPage = () => {
 
   const handleContactSubmit = (e) => {
     e.preventDefault();
-    if (!contactForm.name || !contactForm.email || !contactForm.message) {
-      alert('Please fill out all required fields.');
-      return;
-    }
-    setContactSubmitted(true);
+    const subject = encodeURIComponent(contactForm.subject.trim() || 'HealthSphere support');
+    const body = encodeURIComponent(contactForm.message.trim() + '\n\n' + contactForm.name.trim() + '\n' + contactForm.email.trim());
+    window.location.href = 'mailto:' + supportEmail + '?subject=' + subject + '&body=' + body;
   };
 
   const renderContent = () => {
@@ -169,29 +167,13 @@ const InfoPage = () => {
             <div className="contact-grid">
               <div className="contact-info-panel">
                 <h3>Get in Touch</h3>
-                <p>Our support team responds within 24 hours during standard business days.</p>
+                <p>For account or technical issues, use your email app. Leave out medical details and passwords.</p>
                 
                 <div className="contact-channel">
                   <Mail className="channel-icon" size={20} />
                   <div>
                     <strong>Email Support</strong>
-                    <p>support@healthsphere.com</p>
-                  </div>
-                </div>
-
-                <div className="contact-channel">
-                  <Phone className="channel-icon" size={20} />
-                  <div>
-                    <strong>Helpline (Toll-Free)</strong>
-                    <p>+1 (800) 555-HEALTH / +91 1800 123 4567</p>
-                  </div>
-                </div>
-
-                <div className="contact-channel">
-                  <MapPin className="channel-icon" size={20} />
-                  <div>
-                    <strong>Headquarters</strong>
-                    <p>HealthSphere Medical Tech, Innovation Hub, Tech City</p>
+                    <a href={"mailto:" + supportEmail}>{supportEmail}</a>
                   </div>
                 </div>
 
@@ -202,19 +184,12 @@ const InfoPage = () => {
               </div>
 
               <div className="contact-form-panel">
-                {contactSubmitted ? (
-                  <div className="contact-success">
-                    <CheckCircle size={48} className="text-green mb-3" />
-                    <h3>Message Sent Successfully!</h3>
-                    <p>Thank you for reaching out, {contactForm.name}. A representative has received your ticket and will follow up shortly at {contactForm.email}.</p>
-                    <button className="btn-primary mt-3" onClick={() => setContactSubmitted(false)}>Send Another Message</button>
-                  </div>
-                ) : (
                   <form onSubmit={handleContactSubmit}>
-                    <h3>Send a Direct Message</h3>
+                    <h3>Prepare a support email</h3>
+                    <p>Review and send the draft in your email app. If it does not open, copy the support address above.</p>
                     <div className="form-group">
-                      <label>Your Name *</label>
-                      <input 
+                      <label htmlFor="contact-name">Your Name *</label>
+                      <input id="contact-name"
                         type="text" 
                         required 
                         placeholder="John Doe" 
@@ -223,8 +198,8 @@ const InfoPage = () => {
                       />
                     </div>
                     <div className="form-group">
-                      <label>Email Address *</label>
-                      <input 
+                      <label htmlFor="contact-email">Email Address *</label>
+                      <input id="contact-email"
                         type="email" 
                         required 
                         placeholder="john@example.com" 
@@ -233,8 +208,8 @@ const InfoPage = () => {
                       />
                     </div>
                     <div className="form-group">
-                      <label>Subject</label>
-                      <input 
+                      <label htmlFor="contact-subject">Subject</label>
+                      <input id="contact-subject"
                         type="text" 
                         placeholder="e.g. Appointment assistance, feedback" 
                         value={contactForm.subject}
@@ -242,8 +217,8 @@ const InfoPage = () => {
                       />
                     </div>
                     <div className="form-group">
-                      <label>Message *</label>
-                      <textarea 
+                      <label htmlFor="contact-message">Message *</label>
+                      <textarea id="contact-message"
                         rows={4} 
                         required 
                         placeholder="How can we assist you today?" 
@@ -251,9 +226,8 @@ const InfoPage = () => {
                         onChange={(e) => setContactForm({ ...contactForm, message: e.target.value })}
                       />
                     </div>
-                    <button type="submit" className="info-cta-btn"><Send size={16} /> Send Message</button>
+                    <button type="submit" className="info-cta-btn"><Send size={16} /> Open email draft</button>
                   </form>
-                )}
               </div>
             </div>
           </div>

@@ -1,21 +1,26 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Mail, ArrowLeft, HeartPulse, CheckCircle, Loader } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { authAPI } from '../services/api';
 // Reuses the Login stylesheet so both auth screens stay visually identical.
 import './Login.css';
 
 const ForgotPassword = () => {
-  const [email, setEmail] = useState('');
+  const state = useLocation().state || {};
+  const [email, setEmail] = useState(state.email || '');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const [sent, setSent] = useState(false);
-  // Outside production the API returns the reset URL so the flow is testable
-  // without a mail server wired up.
-  const [devResetUrl, setDevResetUrl] = useState('');
+  const [remaining, setRemaining] = useState(0);
+  useEffect(() => {
+    if (!remaining) return;
+    const timer = setTimeout(() => setRemaining(n => n - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [remaining]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isLoading) return;
     setError('');
 
     if (!email.trim()) {
@@ -25,8 +30,8 @@ const ForgotPassword = () => {
 
     setIsLoading(true);
     try {
-      const res = await authAPI.forgotPassword(email.trim());
-      setDevResetUrl(res.data?.data?.resetUrl || "");
+      await authAPI.forgotPassword(email.trim());
+      setRemaining(60);
       setSent(true);
     } catch (err) {
       setError(
@@ -78,18 +83,17 @@ const ForgotPassword = () => {
                 </p>
               </div>
 
-              {devResetUrl && (
-                <div className="error-message" style={{ background: '#eff6ff', color: '#1e40af', wordBreak: 'break-all' }}>
-                  <strong>Development mode:</strong> mail delivery is not configured yet, so
-                  here is your link directly —{' '}
-                  <a href={devResetUrl} style={{ color: '#1d4ed8', textDecoration: 'underline' }}>
-                    {devResetUrl}
-                  </a>
-                </div>
-              )}
+              <p className="auth-help">Check spam and use the most recent link. Requesting another link replaces the previous one.</p>
+              {error && <div role="alert" className="error-message">{error}</div>}
+              <button className="login-btn" disabled={isLoading || remaining > 0} onClick={handleSubmit}>
+                {isLoading ? 'Sending…' : remaining ? 'Resend in ' + remaining + 's' : 'Resend link'}
+              </button>
+              <button className="auth-change" disabled={isLoading} onClick={() => { setSent(false); setError(''); }}>
+                Change email address
+              </button>
 
               <div className="form-footer">
-                <Link to="/login" className="forgot-link">
+                <Link to="/login" state={{ ...state, email: email.trim() }} className="forgot-link">
                   <ArrowLeft size={14} style={{ verticalAlign: 'middle' }} /> Back to sign in
                 </Link>
               </div>
@@ -107,7 +111,7 @@ const ForgotPassword = () => {
                   <div className="input-wrapper">
                     <Mail size={18} className="input-icon" />
                     <input
-                      id="fp-email"
+                      id="fp-email" disabled={isLoading}
                       type="email"
                       placeholder="name@example.com"
                       value={email}
@@ -117,7 +121,7 @@ const ForgotPassword = () => {
                   </div>
                 </div>
 
-                {error && <div className="error-message">{error}</div>}
+                {error && <div role="alert" className="error-message">{error}</div>}
 
                 <button type="submit" className="login-btn" disabled={isLoading}>
                   {isLoading ? (
@@ -131,7 +135,7 @@ const ForgotPassword = () => {
               </form>
 
               <div className="form-footer">
-                <Link to="/login" className="forgot-link">
+                <Link to="/login" state={{ ...state, email: email.trim() }} className="forgot-link">
                   <ArrowLeft size={14} style={{ verticalAlign: 'middle' }} /> Back to sign in
                 </Link>
               </div>

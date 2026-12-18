@@ -1,19 +1,18 @@
+import { PasswordChecklist, validPassword } from './authForms';
+import { useAuth } from '../context/AuthContext';
 import React, { useState } from 'react';
 import { Lock, Eye, EyeOff, HeartPulse, CheckCircle, Loader, ArrowLeft } from 'lucide-react';
-import { Link, useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useLocation } from 'react-router-dom';
 import { authAPI } from '../services/api';
 // Reuses the Login stylesheet so both auth screens stay visually identical.
 import './Login.css';
 
-// Mirrors STRONG_PASSWORD in backend/src/validators/authValidators.js — keeping
-// them in sync means the user never gets a surprise 400 from the server.
-const STRONG_PASSWORD = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/;
-const PASSWORD_MESSAGE =
-  'Password must be at least 8 characters and include an uppercase letter, a lowercase letter, a number, and a special character (@$!%*?&).';
-
 const ResetPassword = () => {
-  const { token } = useParams();
-  const navigate = useNavigate();
+  const { token: legacy } = useParams();
+  const { hash } = useLocation();
+  const { logout } = useAuth();
+  const token = legacy || hash.slice(1);
+  const malformed = !/^[a-f0-9]{64}$/.test(token);
 
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -26,8 +25,8 @@ const ResetPassword = () => {
     e.preventDefault();
     setError('');
 
-    if (!STRONG_PASSWORD.test(password)) {
-      setError(PASSWORD_MESSAGE);
+    if (!validPassword(password)) {
+      setError('Please meet all the password requirements.');
       return;
     }
     if (password !== confirm) {
@@ -38,14 +37,14 @@ const ResetPassword = () => {
     setIsLoading(true);
     try {
       await authAPI.resetPassword(token, password);
+      logout(false);
+      setPassword('');
+      setConfirm('');
       setDone(true);
-      // The token is single-use and the old session is invalidated server-side,
-      // so send them to a clean sign-in rather than auto-logging them in.
-      setTimeout(() => navigate('/login'), 2500);
     } catch (err) {
       setError(
         err.response?.data?.message ||
-          'This reset link is invalid or has expired. Please request a new one.'
+          'Could not reset your password. Check your connection and try again.'
       );
     } finally {
       setIsLoading(false);
@@ -81,17 +80,23 @@ const ResetPassword = () => {
             <span>HealthSphere</span>
           </Link>
 
-          {done ? (
+          {malformed ? (
+            <div className="form-header" role="alert">
+              <h2>Invalid reset link</h2>
+              <Link to="/forgot-password" replace>Request a new link</Link>
+            </div>
+          ) : done ? (
             <div className="form-header">
               <CheckCircle size={40} style={{ color: '#22c55e', marginBottom: '0.5rem' }} />
               <h2>Password updated</h2>
-              <p>You can now sign in with your new password. Taking you there...</p>
+              <p>Sign in with your new password.</p>
+              <Link to="/login" replace className="forgot-link">Back to sign in</Link>
             </div>
           ) : (
             <>
               <div className="form-header">
                 <h2>Set a new password</h2>
-                <p>{PASSWORD_MESSAGE}</p>
+                <p>Choose a password for your HealthSphere account.</p>
               </div>
 
               <form onSubmit={handleSubmit} className="auth-form">
@@ -105,7 +110,7 @@ const ResetPassword = () => {
                       placeholder="Enter a new password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      autoComplete="new-password"
+                      autoComplete="new-password" disabled={isLoading}
                     />
                     <button
                       type="button"
@@ -128,12 +133,13 @@ const ResetPassword = () => {
                       placeholder="Re-enter the new password"
                       value={confirm}
                       onChange={(e) => setConfirm(e.target.value)}
-                      autoComplete="new-password"
+                      autoComplete="new-password" disabled={isLoading}
                     />
                   </div>
                 </div>
 
-                {error && <div className="error-message">{error}</div>}
+                <PasswordChecklist password={password} confirmation={confirm} />
+                {error && <div role="alert" className="error-message">{error}</div>}
 
                 <button type="submit" className="login-btn" disabled={isLoading}>
                   {isLoading ? (

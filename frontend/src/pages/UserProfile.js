@@ -1,3 +1,4 @@
+import { validPassword } from './authForms';
 import { SPECIALIZATIONS } from '../specializations';
 import { clinicToday } from './useAppointmentSlots';
 import AccountSettings from './AccountSettings';
@@ -13,7 +14,12 @@ import { useAuth } from '../context/AuthContext';
 import { patientAPI, doctorAPI, assetUrl } from '../services/api';
 import './UserProfile.css';
 
-const UserProfile = ({ settings = false }) => {
+const UserProfile = props => {
+  const { user } = useAuth();
+  return <ProfileForm key={user?.id || user?._id || "guest"} {...props} />;
+};
+
+const ProfileForm = ({ settings = false }) => {
   const {
     user, profile: savedProfile, isAuthenticated, loading: authLoading,
     updateAccount, refreshProfile, changePassword, uploadAvatar, isVerified,
@@ -194,14 +200,17 @@ const UserProfile = ({ settings = false }) => {
   // CHANGE PASSWORD
   // ──────────────────────────────────────────────
 
-  // Same rule the server enforces, so the form fails fast with the same message.
-  const STRONG_PASSWORD = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/;
 
   const openPasswordModal = () => {
     setPwForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
     setPwErrors({});
     setShowPw(false);
     setShowPasswordModal(true);
+  };
+
+  const closePassword = () => {
+    setPwForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+    setShowPasswordModal(false);
   };
 
   const handlePwChange = (e) => {
@@ -217,8 +226,8 @@ const UserProfile = ({ settings = false }) => {
 
     const errors = {};
     if (!pwForm.currentPassword) errors.currentPassword = 'Enter your current password.';
-    if (!STRONG_PASSWORD.test(pwForm.newPassword)) {
-      errors.newPassword = 'Use 8 or more characters with uppercase, lowercase, a number and a symbol from @$!%*?&.';
+    if (!validPassword(pwForm.newPassword)) {
+      errors.newPassword = 'Use 8–72 characters with uppercase, lowercase, a number and a symbol from @$!%*?&.';
     }
     if (pwForm.newPassword && pwForm.newPassword === pwForm.currentPassword) {
       errors.newPassword = 'The new password must be different from the current one.';
@@ -234,7 +243,7 @@ const UserProfile = ({ settings = false }) => {
     setPwSaving(true);
     try {
       await changePassword(pwForm.currentPassword, pwForm.newPassword);
-      setShowPasswordModal(false);
+      closePassword();
       setSaveSuccess('Password changed. Other devices have been signed out.');
     } catch (error) {
       const data = error.response?.data;
@@ -601,14 +610,14 @@ const UserProfile = ({ settings = false }) => {
 
       {/* CHANGE PASSWORD MODAL */}
       {showPasswordModal && (
-        <div className="pw-modal-overlay" onClick={() => !pwSaving && setShowPasswordModal(false)}>
+        <div className="pw-modal-overlay" onClick={() => !pwSaving && closePassword()}>
           <div className="pw-modal" role="dialog" aria-label="Change password" aria-modal="true"
-            onKeyDown={e => { if (e.key === "Escape" && !pwSaving) setShowPasswordModal(false); }} onClick={(e) => e.stopPropagation()}>
+            onKeyDown={e => { if (e.key === "Escape" && !pwSaving) closePassword(); }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h2><KeyRound size={20} /> Change Password</h2>
               <button
                 className="close-btn"
-                onClick={() => setShowPasswordModal(false)}
+                onClick={closePassword}
                 disabled={pwSaving}
                 aria-label="Close"
               >
@@ -665,7 +674,7 @@ const UserProfile = ({ settings = false }) => {
               </button>
 
               <p className="pw-hint">
-                Must be at least 8 characters with an uppercase letter, a lowercase letter,
+                Use 8–72 characters with an uppercase letter, a lowercase letter,
                 a number, and a symbol from @$!%*?&amp;. Changing your password signs out other devices.
               </p>
 
@@ -673,7 +682,7 @@ const UserProfile = ({ settings = false }) => {
                 <button
                   type="button"
                   className="btn-outline"
-                  onClick={() => setShowPasswordModal(false)}
+                  onClick={closePassword}
                   disabled={pwSaving}
                 >
                   Cancel

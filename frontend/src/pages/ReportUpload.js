@@ -41,7 +41,7 @@ const ReportUpload = () => {
   useEffect(() => {
     if (authLoading) return;
     if (!isAuthenticated) {
-      navigate('/login');
+      navigate('/login', { state: { reports: true }, replace: true });
       return;
     }
     fetchRecentReports();

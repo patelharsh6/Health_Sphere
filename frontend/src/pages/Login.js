@@ -1,3 +1,4 @@
+import { initialRole, destination } from './authForms';
 import React, { useState } from 'react';
 import {
   Mail, Lock, Eye, EyeOff, ShieldCheck,
@@ -9,19 +10,21 @@ import './Login.css';
 
 const Login = () => {
   const navigate = useNavigate();
-  const { booking, bookingDate, bookingTime, visits, accountPage, assistant } = useLocation().state || {};
+  const state = useLocation().state || {};
+  const [remember, setRemember] = useState(false);
+  const [caps, setCaps] = useState(false);
   const { login } = useAuth();
-  const [role, setRole] = useState('patient');
+  const [role, setRole] = useState(initialRole(state));
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [formData, setFormData] = useState({ email: '', password: '' });
+  const [formData, setFormData] = useState({ email: state.email || '', password: '' });
   const [error, setError] = useState('');
 
   const handleLogin = async (e) => {
     e.preventDefault();
     setError('');
 
-    if (!formData.email || !formData.password) {
+    if (!formData.email.trim() || !formData.password) {
       setError("Please fill in all fields.");
       return;
     }
@@ -29,22 +32,9 @@ const Login = () => {
     setIsLoading(true);
 
     try {
-      const result = await login(formData.email, formData.password, role);
+      const result = await login(formData.email.trim(), formData.password, role, remember);
       if (result.success) {
-        // Redirect based on role
-        if (['/profile', '/settings'].includes(accountPage)) {
-          navigate(accountPage, { replace: true });
-        } else if (assistant) {
-          navigate('/ai-assistant', { replace: true });
-        } else if (result.user.role === 'patient') {
-          navigate(booking ? '/appointments?' + new URLSearchParams({
-            doctorId: booking, ...(bookingDate && { date: bookingDate }), ...(bookingTime && { time: bookingTime }),
-          }) : visits ? '/my-appointments' : '/dashboard', { replace: true });
-        } else if (result.user.role === 'doctor') {
-          navigate('/doc-dashboard');
-        } else {
-          navigate('/admin/dashboard');
-        }
+        navigate(destination(result.user.role, state), { replace: true });
       } else {
         setError(result.message || 'Login failed. Please try again.');
       }
@@ -112,21 +102,24 @@ const Login = () => {
           <div className="role-selector">
             <button
               className={`role-btn ${role === 'patient' ? 'active' : ''}`}
-              onClick={() => setRole('patient')}
+              aria-pressed={role === 'patient'} disabled={isLoading}
+              onClick={() => { setRole('patient'); setError(''); }}
               type="button"
             >
               Patient
             </button>
             <button
               className={`role-btn ${role === 'doctor' ? 'active' : ''}`}
-              onClick={() => setRole('doctor')}
+              aria-pressed={role === 'doctor'} disabled={isLoading}
+              onClick={() => { setRole('doctor'); setError(''); }}
               type="button"
             >
               Doctor
             </button>
             <button
               className={`role-btn ${role === 'admin' ? 'active' : ''}`}
-              onClick={() => setRole('admin')}
+              aria-pressed={role === 'admin'} disabled={isLoading}
+              onClick={() => { setRole('admin'); setError(''); }}
               type="button"
             >
               Admin
@@ -141,7 +134,7 @@ const Login = () => {
               <div className="input-wrapper">
                 <Mail size={18} className="input-icon" />
                 <input
-                  id="login-email"
+                  id="login-email" autoComplete="username" disabled={isLoading}
                   type="email"
                   placeholder="name@example.com"
                   value={formData.email}
@@ -155,7 +148,8 @@ const Login = () => {
               <div className="input-wrapper">
                 <Lock size={18} className="input-icon" />
                 <input
-                  id="login-password"
+                  id="login-password" autoComplete="current-password" disabled={isLoading}
+                  onKeyUp={e => setCaps(e.getModifierState("CapsLock"))} onBlur={() => setCaps(false)}
                   type={showPassword ? "text" : "password"}
                   placeholder="Enter your password"
                   value={formData.password}
@@ -172,16 +166,17 @@ const Login = () => {
               </div>
             </div>
 
+            {caps && <small role="status">Caps Lock is on</small>}
             <div className="form-actions">
               <label className="checkbox-container">
-                <input type="checkbox" />
+                <input type="checkbox" disabled={isLoading} checked={remember} onChange={e => setRemember(e.target.checked)} />
                 <span className="checkmark"></span>
                 Remember me
               </label>
-              <Link to="/forgot-password" className="forgot-link">Forgot Password?</Link>
+              <Link to="/forgot-password" state={{ ...state, role, email: formData.email.trim() }} className="forgot-link">Forgot Password?</Link>
             </div>
 
-            {error && <div className="error-message">{error}</div>}
+            {error && <div role="alert" className="error-message">{error}</div>}
 
             <button type="submit" className="login-btn" disabled={isLoading}>
               {isLoading ? (
@@ -199,9 +194,9 @@ const Login = () => {
           </form>
 
           <div className="form-footer">
-            <p>Don't have an account? <Link to="/signup">Register here</Link></p>
+            <p>Don't have an account? <Link to="/signup" state={{ ...state, role, email: formData.email.trim() }}>Register here</Link></p>
             <div className="security-badge">
-              <ShieldCheck size={14} /> Your data is 256-bit encrypted
+              <ShieldCheck size={14} /> On a shared device, leave Remember me unchecked.
             </div>
           </div>
 
