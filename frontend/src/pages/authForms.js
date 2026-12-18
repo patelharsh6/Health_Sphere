@@ -2,8 +2,9 @@ export function initialRole(state) {
   return ['doctor', 'admin'].includes(state?.role) ? state.role : 'patient';
 }
 
-export function destination(role, { accountPage, assistant, booking, bookingDate, bookingTime, visits, reports }) {
+export function destination(role, { accountPage, assistant, booking, bookingDate, bookingTime, visits, reports, contact }) {
   if (['/profile', '/settings'].includes(accountPage)) return accountPage;
+  if (contact) return '/contact';
   if (assistant) return '/ai-assistant';
   if (role === 'doctor') return '/doc-dashboard';
   if (role === 'admin') return '/admin/dashboard';

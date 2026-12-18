@@ -1,238 +1,18 @@
-import { supportEmail } from '../layouts/navigation';
-import React, { useState } from 'react';
-import { 
-  ShieldCheck, Activity, Stethoscope, Heart, 
-  HelpCircle, Mail, AlertTriangle,
-  FileText, ChevronDown, ChevronUp, Bot,
-  Send, Sparkles
-} from 'lucide-react';
+import { ShieldCheck, Heart, AlertTriangle, FileText, Bot } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
+import { About, HowItWorks, FAQs } from './HelpPages';
+import ContactSupport from './ContactSupport';
 import './InfoPage.css';
 
 const InfoPage = () => {
-  const location = useLocation();
-  const path = location.pathname.replace(/^\//, '');
-
-  // FAQ state
-  const [openFaq, setOpenFaq] = useState(null);
-
-  // Contact form state
-  const [contactForm, setContactForm] = useState({ name: '', email: '', subject: '', message: '' });
-
-  const toggleFaq = (idx) => {
-    setOpenFaq(openFaq === idx ? null : idx);
-  };
-
-  const handleContactSubmit = (e) => {
-    e.preventDefault();
-    const subject = encodeURIComponent(contactForm.subject.trim() || 'HealthSphere support');
-    const body = encodeURIComponent(contactForm.message.trim() + '\n\n' + contactForm.name.trim() + '\n' + contactForm.email.trim());
-    window.location.href = 'mailto:' + supportEmail + '?subject=' + subject + '&body=' + body;
-  };
+  const path = useLocation().pathname.split('/')[1].toLowerCase();
 
   const renderContent = () => {
     switch (path) {
-      case 'about':
-        return (
-          <div className="info-section">
-            <div className="info-hero-banner">
-              <span className="info-badge"><Activity size={16} /> About HealthSphere</span>
-              <h1>Empowering Patients, Supporting Doctors</h1>
-              <p>HealthSphere is an intelligent digital healthcare ecosystem that bridges the gap between preliminary symptom awareness, medical data management, and licensed clinical consultations.</p>
-            </div>
-
-            <div className="info-grid-3">
-              <div className="info-card">
-                <div className="info-icon-box teal"><ShieldCheck size={28} /></div>
-                <h3>Bank-Grade Security</h3>
-                <p>Protected Health Information (PHI) is encrypted at rest using AES-256 and transmitted with TLS 1.3 encryption.</p>
-              </div>
-              <div className="info-card">
-                <div className="info-icon-box blue"><Bot size={28} /></div>
-                <h3>Ethical AI Assistance</h3>
-                <p>Our algorithms provide preliminary symptom classification and automated lab marker extraction — always supervised by human physicians.</p>
-              </div>
-              <div className="info-card">
-                <div className="info-icon-box green"><Stethoscope size={28} /></div>
-                <h3>Verified Medical Staff</h3>
-                <p>Every medical practitioner undergoes manual credential and medical license verification prior to accepting bookings.</p>
-              </div>
-            </div>
-
-            <div className="info-text-block">
-              <h2>Our Core Pillars</h2>
-              <p>Founded to make reliable healthcare information and doctor discovery accessible to everyone, HealthSphere combines modern medical databases with intelligent conversational tools to ensure nobody feels alone during a health concern.</p>
-              <div className="cta-banner">
-                <div>
-                  <h3>Ready to take charge of your health?</h3>
-                  <p>Explore our symptom checker or book an appointment with a top specialist today.</p>
-                </div>
-                <Link to="/appointments" className="info-cta-btn">Find a Doctor</Link>
-              </div>
-            </div>
-          </div>
-        );
-
-      case 'how-it-works':
-        return (
-          <div className="info-section">
-            <div className="info-hero-banner">
-              <span className="info-badge"><Sparkles size={16} /> The HealthSphere Journey</span>
-              <h1>How HealthSphere Works</h1>
-              <p>From initial symptom detection to clinical consultations and digital report tracking — here is how your journey unfolds.</p>
-            </div>
-
-            <div className="steps-timeline">
-              <div className="timeline-item">
-                <div className="timeline-badge">1</div>
-                <div className="timeline-content">
-                  <h3>Check Symptoms or Ask AI</h3>
-                  <p>Describe your discomfort in our Symptom Checker or chat directly with our AI Assistant to understand possible risk levels and which medical specialty handles your condition.</p>
-                  <Link to="/symptoms" className="timeline-link">Try Symptom Checker →</Link>
-                </div>
-              </div>
-
-              <div className="timeline-item">
-                <div className="timeline-badge">2</div>
-                <div className="timeline-content">
-                  <h3>Browse Certified Specialists</h3>
-                  <p>Explore doctor directories filtered by specialization, clinic location, experience, and patient ratings. Select a doctor whose schedule fits yours.</p>
-                  <Link to="/doctors" className="timeline-link">Browse Doctors →</Link>
-                </div>
-              </div>
-
-              <div className="timeline-item">
-                <div className="timeline-badge">3</div>
-                <div className="timeline-content">
-                  <h3>Upload & Analyze Lab Reports</h3>
-                  <p>Upload PDF or image copies of your blood tests, metabolic panels, or X-rays. HealthSphere parses the reference ranges, highlights abnormal parameters, and visualizes trends over time.</p>
-                  <Link to="/upload" className="timeline-link">Upload Report →</Link>
-                </div>
-              </div>
-
-              <div className="timeline-item">
-                <div className="timeline-badge">4</div>
-                <div className="timeline-content">
-                  <h3>Consult & Follow Up</h3>
-                  <p>Attend your appointment, receive digital treatment guidance and prescriptions, and review your health journey anytime through your patient dashboard.</p>
-                  <Link to="/dashboard" className="timeline-link">View Dashboard →</Link>
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-
-      case 'faqs':
-        const faqs = [
-          { q: "Is HealthSphere's AI a replacement for a doctor?", a: "No. HealthSphere AI is strictly an educational and triaging tool designed to help you organize symptoms and understand medical terminology. It does not provide formal diagnoses or write prescriptions; final medical authority always rests with certified clinicians." },
-          { q: "Who can see my uploaded medical reports?", a: "Your reports are private to your account. Only doctors with whom you have booked an active appointment or explicitly granted access can review your uploaded medical records." },
-          { q: "How are doctors verified on HealthSphere?", a: "Every registering doctor must provide their state medical license number and clinical credentials. Our administrative team verifies these against public medical council registries before the doctor can receive appointments." },
-          { q: "What should I do in a medical emergency?", a: "If you or someone near you is experiencing severe symptoms such as chest pain, severe shortness of breath, sudden numbness, or heavy bleeding, call your local emergency services (e.g. 911 / 112 / 108) immediately. HealthSphere is not designed for acute emergencies." },
-          { q: "Is HealthSphere free to use?", a: "Creating an account, checking symptoms, using the AI assistant, and storing personal medical reports is completely free. Consultation fees are set directly by individual doctors for scheduled clinical appointments." },
-          { q: "Can I delete my account and data?", a: "Yes. In accordance with data privacy regulations, you can update, download, or request full deletion of your medical records and account credentials through your Profile page or by contacting our support team." }
-        ];
-        return (
-          <div className="info-section">
-            <div className="info-hero-banner">
-              <span className="info-badge"><HelpCircle size={16} /> Frequently Asked Questions</span>
-              <h1>Answers to Common Questions</h1>
-              <p>Everything you need to know about HealthSphere, our security standards, and AI assistance.</p>
-            </div>
-
-            <div className="faq-list">
-              {faqs.map((faq, idx) => (
-                <div key={idx} className={`faq-card ${openFaq === idx ? 'open' : ''}`} onClick={() => toggleFaq(idx)}>
-                  <div className="faq-question">
-                    <h3>{faq.q}</h3>
-                    <button className="faq-toggle" aria-label="Toggle answer">
-                      {openFaq === idx ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
-                    </button>
-                  </div>
-                  {openFaq === idx && <p className="faq-answer">{faq.a}</p>}
-                </div>
-              ))}
-            </div>
-          </div>
-        );
-
-      case 'contact':
-        return (
-          <div className="info-section">
-            <div className="info-hero-banner">
-              <span className="info-badge"><Mail size={16} /> Support & Inquiries</span>
-              <h1>Contact the HealthSphere Team</h1>
-              <p>Have questions, feedback, or need technical assistance? We are here to help.</p>
-            </div>
-
-            <div className="contact-grid">
-              <div className="contact-info-panel">
-                <h3>Get in Touch</h3>
-                <p>For account or technical issues, use your email app. Leave out medical details and passwords.</p>
-                
-                <div className="contact-channel">
-                  <Mail className="channel-icon" size={20} />
-                  <div>
-                    <strong>Email Support</strong>
-                    <a href={"mailto:" + supportEmail}>{supportEmail}</a>
-                  </div>
-                </div>
-
-                <div className="contact-alert">
-                  <AlertTriangle size={20} />
-                  <span><strong>Emergency Notice:</strong> For immediate, life-threatening medical emergencies, please dial your local emergency phone number immediately.</span>
-                </div>
-              </div>
-
-              <div className="contact-form-panel">
-                  <form onSubmit={handleContactSubmit}>
-                    <h3>Prepare a support email</h3>
-                    <p>Review and send the draft in your email app. If it does not open, copy the support address above.</p>
-                    <div className="form-group">
-                      <label htmlFor="contact-name">Your Name *</label>
-                      <input id="contact-name"
-                        type="text" 
-                        required 
-                        placeholder="John Doe" 
-                        value={contactForm.name}
-                        onChange={(e) => setContactForm({ ...contactForm, name: e.target.value })}
-                      />
-                    </div>
-                    <div className="form-group">
-                      <label htmlFor="contact-email">Email Address *</label>
-                      <input id="contact-email"
-                        type="email" 
-                        required 
-                        placeholder="john@example.com" 
-                        value={contactForm.email}
-                        onChange={(e) => setContactForm({ ...contactForm, email: e.target.value })}
-                      />
-                    </div>
-                    <div className="form-group">
-                      <label htmlFor="contact-subject">Subject</label>
-                      <input id="contact-subject"
-                        type="text" 
-                        placeholder="e.g. Appointment assistance, feedback" 
-                        value={contactForm.subject}
-                        onChange={(e) => setContactForm({ ...contactForm, subject: e.target.value })}
-                      />
-                    </div>
-                    <div className="form-group">
-                      <label htmlFor="contact-message">Message *</label>
-                      <textarea id="contact-message"
-                        rows={4} 
-                        required 
-                        placeholder="How can we assist you today?" 
-                        value={contactForm.message}
-                        onChange={(e) => setContactForm({ ...contactForm, message: e.target.value })}
-                      />
-                    </div>
-                    <button type="submit" className="info-cta-btn"><Send size={16} /> Open email draft</button>
-                  </form>
-              </div>
-            </div>
-          </div>
-        );
-
+      case 'about': return <About />;
+      case 'how-it-works': return <HowItWorks />;
+      case 'faqs': return <FAQs />;
+      case 'contact': return <ContactSupport />;
       case 'privacy':
         return (
           <div className="info-section legal-section">
@@ -364,12 +144,12 @@ const InfoPage = () => {
   };
 
   return (
-    <div className="info-page-container">
+    <main className="info-page-container">
       <div className="info-page-nav-crumbs">
-        <Link to="/">Home</Link> / <span>{path.replace('-', ' ').toUpperCase()}</span>
+        <Link to="/">Home</Link> / <span>{path.replace(/-/g, ' ').toUpperCase()}</span>
       </div>
       {renderContent()}
-    </div>
+    </main>
   );
 };
 

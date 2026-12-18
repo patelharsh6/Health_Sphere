@@ -2,7 +2,7 @@ import React from 'react';
 import { NavLink } from 'react-router-dom';
 import { 
   LayoutDashboard, Users, UserPlus, 
-  Calendar, FileText, ArrowLeft, Shield 
+  Calendar, FileText, Mail, Shield
 } from 'lucide-react';
 
 const AdminNav = () => {
@@ -135,6 +135,9 @@ const AdminNav = () => {
           })}
         >
           <FileText size={16} /> Content
+        </NavLink>
+        <NavLink to="/contact" style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "6px 14px", color: "#0f766e", fontSize: 14, textDecoration: "none" }}>
+          <Mail size={16} /> Support inbox
         </NavLink>
       </nav>
     </div>

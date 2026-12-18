@@ -185,4 +185,10 @@ export const adminAPI = {
   deleteMedicine: (id) => api.delete(`/admin/content/medicines/${id}`),
 };
 
+export const supportAPI = {
+  create: ticket => api.post('/support', ticket),
+  list: params => api.get('/support', { params }),
+  resolve: (id, reply) => api.patch('/support/' + id, { reply }),
+};
+
 export default api;
