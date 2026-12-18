@@ -1,48 +1,18 @@
-import React, { useState, useEffect } from 'react';
-import { Users, CheckCircle, XCircle, Trash2, Loader } from 'lucide-react';
+import { AdminFilters, useAdminList } from './AdminList';
+import { Users, CheckCircle, XCircle, Trash2 } from 'lucide-react';
 import { adminAPI, assetUrl } from '../../services/api';
 import './Admin.css';
-import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../../context/AuthContext';
 import AdminNav from './AdminNav';
 
 const AdminUsers = () => {
-  const { user, isAuthenticated, loading: authLoading } = useAuth();
-  const navigate = useNavigate();
-  const [users, setUsers] = useState([]);
-  const [loading, setLoading] = useState(true);
-
-  const fetchUsers = async () => {
-    try {
-      const res = await adminAPI.getUsers();
-      if (res.data.success) {
-        setUsers(res.data.data);
-      }
-    } catch (err) {
-      console.error("Failed to load users", err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (authLoading) return;
-    if (!isAuthenticated) {
-      navigate('/login');
-      return;
-    }
-    if (user?.role !== 'admin') {
-      navigate('/dashboard');
-      return;
-    }
-    fetchUsers();
-  }, [isAuthenticated, authLoading, user, navigate]);
+  const list = useAdminList(adminAPI.getUsers);
+  const users = list.result?.data || [];
 
   const handleToggleStatus = async (id, currentStatus) => {
     if (!window.confirm(`Are you sure you want to ${currentStatus ? 'deactivate' : 'activate'} this user?`)) return;
     try {
       await adminAPI.updateUserStatus(id, !currentStatus);
-      fetchUsers();
+      list.reload();
     } catch (err) {
       alert(err.response?.data?.message || 'Failed to update user status.');
     }
@@ -52,20 +22,11 @@ const AdminUsers = () => {
     if (!window.confirm('WARNING: This will permanently delete the user and their profile. Proceed?')) return;
     try {
       await adminAPI.deleteUser(id);
-      fetchUsers();
+      list.reload();
     } catch (err) {
       alert(err.response?.data?.message || 'Failed to delete user.');
     }
   };
-
-  if (loading) {
-    return (
-      <div className="admin-page" style={{ textAlign: 'center', padding: '60px' }}>
-        <Loader size={36} style={{ animation: 'spin 1s linear infinite', color: '#0d9488' }} />
-        <p style={{ marginTop: '16px', color: '#64748b' }}>Loading users...</p>
-      </div>
-    );
-  }
 
   return (
     <div className="admin-page">
@@ -76,7 +37,8 @@ const AdminUsers = () => {
       </div>
 
       <div className="admin-card">
-        <div className="admin-table-container">
+        <AdminFilters list={list} users />
+        {!list.busy && list.result && <div className="admin-table-container">
           <table className="admin-table">
             <thead>
               <tr>
@@ -91,11 +53,7 @@ const AdminUsers = () => {
               {users.map(user => (
                 <tr key={user._id}>
                   <td className="avatar-cell">
-                    <img 
-                      src={assetUrl(user.avatar) || 'https://via.placeholder.com/40'} 
-                      alt="avatar" 
-                      className="avatar" 
-                    />
+                    {user.avatar && <img src={assetUrl(user.avatar)} alt="" className="avatar" />}
                     <div>
                       <strong>{user.fullName}</strong>
                       <div className="text-sm text-muted">Joined {new Date(user.createdAt).toLocaleDateString()}</div>
@@ -136,7 +94,8 @@ const AdminUsers = () => {
               ))}
             </tbody>
           </table>
-        </div>
+          {!users.length && <p>No matching accounts.</p>}
+        </div>}
       </div>
     </div>
   );

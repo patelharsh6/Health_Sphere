@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import {
   Users, Search, Calendar,
   Mail, Phone, Activity, FileText, Loader,
-  ArrowLeft, X, Heart
+  ArrowLeft, X
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -19,9 +19,16 @@ const DoctorPatients = () => {
   const [loading, setLoading] = useState(true);
   const [selectedPatient, setSelectedPatient] = useState(null);
 
+  const [page, setPage] = useState(1);
+  const [counts, setCounts] = useState({ total: 0, active: 0, pages: 1 });
+  const [revision, setRevision] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const reload = () => setRevision(n => n + 1);
+
   // Debounce search
   useEffect(() => {
     const handler = setTimeout(() => {
+      setPage(1);
       setDebouncedSearch(searchTerm);
     }, 500);
     return () => clearTimeout(handler);
@@ -40,25 +47,31 @@ const DoctorPatients = () => {
   }, [isAuthenticated, authLoading, user, navigate]);
 
   useEffect(() => {
+    let current = true;
     const fetchPatients = async () => {
       if (!isAuthenticated || user?.role !== 'doctor') return;
       try {
         setLoading(true);
+        setFailed(false);
         const res = await doctorAPI.getPatients({
           search: debouncedSearch || undefined,
-          status: filterStatus
+          page, status: filterStatus
         });
-        if (res.data.success) {
+        if (current && res.data.success) {
+          const { total, active, pages } = res.data;
+          setCounts({ total, active, pages });
+          if (page > pages) setPage(pages);
           setPatients(res.data.data);
         }
       } catch (error) {
-        console.error('Failed to load patients:', error);
+        if (current) setFailed(true);
       } finally {
-        setLoading(false);
+        if (current) setLoading(false);
       }
     };
     fetchPatients();
-  }, [debouncedSearch, filterStatus, isAuthenticated, user]);
+    return () => { current = false; };
+  }, [page, revision, debouncedSearch, filterStatus, isAuthenticated, user]);
 
   const getInitials = (name) => {
     return name?.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'P';
@@ -101,11 +114,11 @@ const DoctorPatients = () => {
             </div>
             <div className="dp-header-stats">
               <div className="dp-stat">
-                <span className="dp-stat-num">{patients.length}</span>
+                <span className="dp-stat-num">{counts.total}</span>
                 <span className="dp-stat-label">Total Patients</span>
               </div>
               <div className="dp-stat">
-                <span className="dp-stat-num">{patients.filter(p => p.status === 'Active').length}</span>
+                <span className="dp-stat-num">{counts.active}</span>
                 <span className="dp-stat-label">Active</span>
               </div>
             </div>
@@ -131,7 +144,7 @@ const DoctorPatients = () => {
                 <button
                   key={status}
                   className={`dp-filter-btn ${filterStatus === status ? 'active' : ''}`}
-                  onClick={() => setFilterStatus(status)}
+                  onClick={() => { setFilterStatus(status); setPage(1); }}
                 >
                   {status}
                 </button>
@@ -144,7 +157,8 @@ const DoctorPatients = () => {
       {/* Patient List */}
       <section className="dp-list-section">
         <div className="dp-container">
-          {filteredPatients.length === 0 ? (
+          {failed ? <div role="alert" className="staff-feedback">Could not load patients. <button onClick={reload}>Retry</button></div>
+            : loading ? <p>Loading…</p> : filteredPatients.length === 0 ? (
             <div className="dp-empty">
               <Users size={48} style={{ opacity: 0.2 }} />
               <h3>No patients found</h3>
@@ -162,7 +176,7 @@ const DoctorPatients = () => {
                       </div>
                       <div className="dp-patient-info">
                         <h3>{patient.fullName}</h3>
-                        <p>{patient.age} yrs · {patient.gender}</p>
+                        <p>{patient.age == null ? 'Age unavailable' : patient.age + ' yrs'} · {patient.gender || 'Unspecified'}</p>
                       </div>
                       <span
                         className="dp-status-badge"
@@ -179,7 +193,7 @@ const DoctorPatients = () => {
                       </div>
                       <div className="dp-detail-item">
                         <Calendar size={14} />
-                        <span><strong>Last Visit:</strong> {patient.lastVisit ? new Date(patient.lastVisit).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'No visits yet'}</span>
+                        <span><strong>Last Visit:</strong> {patient.lastVisit ? new Date(patient.lastVisit).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' }) : 'No visits yet'}</span>
                       </div>
                       <div className="dp-detail-item">
                         <Mail size={14} />
@@ -207,6 +221,12 @@ const DoctorPatients = () => {
         </div>
       </section>
 
+      {!failed && counts.pages > 1 && <nav className="dp-container staff-controls" aria-label="Patient pages">
+        <button disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
+        {page} of {counts.pages}
+        <button disabled={page >= counts.pages} onClick={() => setPage(page + 1)}>Next</button>
+      </nav>}
+
       {/* Patient Records Modal */}
       {selectedPatient && (
         <div className="dp-modal-overlay" style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }} onClick={() => setSelectedPatient(null)}>
@@ -218,7 +238,7 @@ const DoctorPatients = () => {
                 </div>
                 <div>
                   <h3 style={{ margin: 0, fontSize: '1.15rem', color: '#0f172a' }}>{selectedPatient.fullName}</h3>
-                  <span style={{ fontSize: '0.85rem', color: '#64748b' }}>{selectedPatient.age} yrs · {selectedPatient.gender}</span>
+                  <span style={{ fontSize: '0.85rem', color: '#64748b' }}>{selectedPatient.age == null ? 'Age unavailable' : selectedPatient.age + ' yrs'} · {selectedPatient.gender || 'Unspecified'}</span>
                 </div>
               </div>
               <button onClick={() => setSelectedPatient(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}>
@@ -248,29 +268,63 @@ const DoctorPatients = () => {
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <Calendar size={16} color="#64748b" />
-                <span>Last Consultation: {selectedPatient.lastVisit ? new Date(selectedPatient.lastVisit).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'No visits recorded yet'}</span>
+                <span>Last Consultation: {selectedPatient.lastVisit ? new Date(selectedPatient.lastVisit).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' }) : 'No visits recorded yet'}</span>
               </div>
             </div>
 
-            <div style={{ display: 'flex', gap: '0.75rem' }}>
-              <button 
-                onClick={() => { setSelectedPatient(null); navigate('/doc-schedule'); }}
-                style={{ flex: 1, padding: '0.75rem', backgroundColor: '#0d9488', color: '#fff', border: 'none', borderRadius: '8px', fontWeight: '600', cursor: 'pointer' }}
-              >
-                Schedule Appointment
-              </button>
-              <button 
-                onClick={() => setSelectedPatient(null)}
-                style={{ padding: '0.75rem 1.25rem', backgroundColor: '#e2e8f0', color: '#334155', border: 'none', borderRadius: '8px', fontWeight: '600', cursor: 'pointer' }}
-              >
-                Close
-              </button>
-            </div>
+            <PatientRecord patient={selectedPatient} saved={() => { setSelectedPatient(null); reload(); }} />
           </div>
         </div>
       )}
     </div>
   );
 };
+
+function PatientRecord({ patient, saved }) {
+  const [record, setRecord] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let current = true;
+    doctorAPI.getPatientById(patient._id).then(({ data }) => {
+      if (current) setRecord(data.data);
+    }).catch(() => { if (current) setError('Could not open patient records.'); });
+    return () => { current = false; };
+  }, [patient._id]);
+
+  async function save(event) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      await doctorAPI.updatePatientStatus(patient._id, Object.fromEntries(new FormData(event.currentTarget)));
+      saved();
+    } catch {
+      setError('Could not save changes. Try again.');
+      setBusy(false);
+    }
+  }
+
+  if (!record) return <p role="status">{error || 'Loading visit history…'}</p>;
+  return <>
+    <details>
+      <summary>Visit history ({record.appointments.length})</summary>
+      {record.appointments.map(item => <article key={item._id}>
+        <strong>{item.date.slice(0, 10)} · {item.time} IST · {item.status}</strong>
+        <p>{item.reason}</p>
+        {item.notes && <p>Notes — {item.notes}</p>}
+        {item.prescription && <p>Prescription — {item.prescription}</p>}
+      </article>)}
+    </details>
+    <form onSubmit={save} className="staff-form">
+      <label>Care status<select name="status" defaultValue={record.status}>
+        <option>Active</option><option>Follow Up</option><option>Discharged</option>
+      </select></label>
+      <label>Primary condition<input name="primaryCondition" defaultValue={record.condition} maxLength={500} /></label>
+      <label>Roster notes<textarea name="notes" defaultValue={record.notes} maxLength={2000} /></label>
+      {error && <p role="alert">{error}</p>}
+      <button className="btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button>
+    </form>
+  </>;
+}
 
 export default DoctorPatients;

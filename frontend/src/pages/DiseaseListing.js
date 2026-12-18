@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useDirectory, DirectoryTools, DirectoryPages } from './Directory';
 import {
   Search, Heart, Brain, Bone, Stethoscope,
   Activity, ArrowRight, Loader, AlertCircle,
@@ -25,60 +25,17 @@ const getSeverityColor = (severity) => {
     case 'mild': return '#22c55e';
     case 'moderate': return '#eab308';
     case 'severe': return '#ef4444';
-    case 'chronic': return '#8b5cf6';
+    case 'critical': return '#8b5cf6';
     default: return '#64748b';
   }
 };
 
 const DiseaseListing = () => {
-  const [diseases, setDiseases] = useState([]);
-  const [categories, setCategories] = useState(['All']);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [searchTerm, setSearchTerm] = useState('');
-  const [activeCategory, setActiveCategory] = useState('All');
-
-  useEffect(() => {
-    fetchDiseases();
-    fetchCategories();
-  }, []);
-
-  const fetchDiseases = async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const res = await aiAPI.getAllDiseases();
-      setDiseases(res.data.success ? res.data.data || [] : []);
-    } catch (err) {
-      setError(
-        err.response?.data?.message ||
-          'Could not load the medical database. Please check your connection and try again.'
-      );
-      setDiseases([]);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Chips are driven by what is actually in the database, so they can never
-  // drift from the Disease.category enum.
-  const fetchCategories = async () => {
-    try {
-      const res = await aiAPI.getDiseaseCategories();
-      if (res.data.success && res.data.data?.length) {
-        setCategories(['All', ...res.data.data.sort()]);
-      }
-    } catch {
-      // Non-fatal: the list still renders, just without category filtering.
-    }
-  };
-
-  const filteredDiseases = diseases.filter(d => {
-    const matchSearch = d.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      d.description?.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchCategory = activeCategory === 'All' || d.category === activeCategory;
-    return matchSearch && matchCategory;
-  });
+  const list = useDirectory(aiAPI.getAllDiseases, aiAPI.getDiseaseCategories);
+  const { items: filteredDiseases, loading, error } = list;
+  const categories = ["All", ...(list.options?.categories || [])];
+  const activeCategory = list.get("category", "All");
+  const searchTerm = list.get("search");
 
   return (
     <div className="disease-listing-page">
@@ -89,16 +46,17 @@ const DiseaseListing = () => {
             <Shield size={14} /> Medical Encyclopedia
           </div>
           <h1>Explore Diseases & Conditions</h1>
-          <p>Comprehensive information on symptoms, treatments, and prevention for over 100+ conditions.</p>
+          <p>Comprehensive information on symptoms, treatments, and prevention.</p>
 
           {/* Search */}
           <div className="dl-search-bar">
             <Search size={20} className="dl-search-icon" />
             <input
               type="text"
-              placeholder="Search diseases, symptoms, conditions..."
+              aria-label="Search conditions" maxLength={100}
+              placeholder="Condition, symptom or specialist"
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              onChange={(e) => list.change('search', e.target.value)}
             />
           </div>
         </div>
@@ -112,7 +70,7 @@ const DiseaseListing = () => {
               <button
                 key={cat}
                 className={`dl-cat-btn ${activeCategory === cat ? 'active' : ''}`}
-                onClick={() => setActiveCategory(cat)}
+                aria-pressed={activeCategory === cat} onClick={() => list.change('category', cat)}
               >
                 {cat !== 'All' && getCategoryIcon(cat)}
                 {cat}
@@ -125,8 +83,14 @@ const DiseaseListing = () => {
       {/* RESULTS */}
       <section className="dl-results">
         <div className="dl-container">
+          <DirectoryTools list={list}>
+            <select aria-label="Severity" value={list.get("severity")} onChange={e => list.change("severity", e.target.value)}>
+              <option value="">All severities</option>
+              {["mild", "moderate", "severe", "critical"].map(s => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </DirectoryTools>
           <div className="dl-results-header">
-            <h2>{filteredDiseases.length} Conditions Found</h2>
+            <h2>{loading ? "Searching…" : list.count + " conditions"}</h2>
             <span className="dl-results-sub">
               {activeCategory !== 'All' ? `Filtered by: ${activeCategory}` : 'Showing all categories'}
             </span>
@@ -142,7 +106,7 @@ const DiseaseListing = () => {
               <AlertCircle size={48} />
               <h3>Unable to load conditions</h3>
               <p>{error}</p>
-              <button className="dl-retry-btn" onClick={fetchDiseases}>Try again</button>
+              <button className="dl-retry-btn" onClick={list.reload}>Try again</button>
             </div>
           ) : filteredDiseases.length === 0 ? (
             <div className="dl-empty">
@@ -155,6 +119,7 @@ const DiseaseListing = () => {
               {filteredDiseases.map(disease => (
                 <Link
                   to={`/diseases/${disease.slug}`}
+                  state={{ directory: list.search }}
                   key={disease._id}
                   className="dl-card"
                 >
@@ -173,9 +138,10 @@ const DiseaseListing = () => {
 
                   <h3 className="dl-card-title">{disease.name}</h3>
                   <p className="dl-card-desc">
-                    {disease.description?.substring(0, 100)}...
+                    {disease.description?.slice(0, 100)}{disease.description?.length > 100 && "…"}
                   </p>
 
+                  {disease.specialistType && <p className="specialist-label">{disease.specialistType}</p>}
                   {disease.symptoms && (
                     <div className="dl-symptoms-preview">
                       {disease.symptoms.slice(0, 3).map((s, i) => (
@@ -194,6 +160,7 @@ const DiseaseListing = () => {
               ))}
             </div>
           )}
+          <DirectoryPages list={list} />
         </div>
       </section>
 

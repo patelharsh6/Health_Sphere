@@ -1,8 +1,11 @@
+import { SPECIALIZATIONS } from '../specializations';
+import { clinicToday } from './useAppointmentSlots';
+import AccountSettings from './AccountSettings';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   User, Mail, Phone, Edit2, Save,
   X, Droplet, Activity, AlertCircle, Shield,
-  Heart, Bell, Lock, LogOut, Camera,
+  Heart, Camera,
   CheckCircle, ChevronLeft, Loader, KeyRound, Eye, EyeOff
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -10,15 +13,17 @@ import { useAuth } from '../context/AuthContext';
 import { patientAPI, doctorAPI, assetUrl } from '../services/api';
 import './UserProfile.css';
 
-const UserProfile = () => {
+const UserProfile = ({ settings = false }) => {
   const {
-    user, profile, isAuthenticated, loading: authLoading,
-    logout, refreshProfile, changePassword, uploadAvatar, isVerified,
+    user, profile: savedProfile, isAuthenticated, loading: authLoading,
+    updateAccount, refreshProfile, changePassword, uploadAvatar, isVerified,
   } = useAuth();
   const navigate = useNavigate();
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [saveSuccess, setSaveSuccess] = useState(false);
+  const [saveSuccess, setSaveSuccess] = useState('');
+  const [saveError, setSaveError] = useState('');
+  const [photoFailed, setPhotoFailed] = useState(false);
   const [loading, setLoading] = useState(true);
 
   // ── Avatar ──
@@ -33,41 +38,22 @@ const UserProfile = () => {
   const [pwSaving, setPwSaving] = useState(false);
   const [showPw, setShowPw] = useState(false);
 
-  const [userData, setUserData] = useState({
-    firstName: '',
-    lastName: '',
-    email: '',
-    phone: '',
-    dob: '',
-    gender: '',
-    location: '',
-    bloodGroup: '',
-    height: '',
-    weight: '',
-    allergies: '',
-    conditions: '',
-    emName: '',
-    emRelation: '',
-    emPhone: '',
-    specialization: '',
-    experience: '',
-    hospital: '',
-    consultationFee: '',
-    bio: ''
-  });
+  const [userData, setUserData] = useState({});
+  useEffect(() => {
+    if (!saveSuccess) return;
+    const timer = setTimeout(() => setSaveSuccess(''), 4000);
+    return () => clearTimeout(timer);
+  }, [saveSuccess]);
 
   useEffect(() => {
     if (authLoading) return;
     if (!isAuthenticated) {
-      navigate('/login');
+      navigate('/login', { state: { accountPage: settings ? '/settings' : '/profile' }, replace: true });
       return;
     }
-    loadProfileData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAuthenticated, authLoading, user, profile]);
-
-  const loadProfileData = () => {
-    if (user && profile) {
+    if (isEditing) return;
+    if (user) {
+      const profile = savedProfile || {};
       const names = (user.fullName || '').split(' ');
       setUserData({
         firstName: names[0] || '',
@@ -76,7 +62,6 @@ const UserProfile = () => {
         phone: user.phone || '',
         dob: profile.dateOfBirth ? new Date(profile.dateOfBirth).toISOString().split('T')[0] : '',
         gender: profile.gender || '',
-        location: '',
         bloodGroup: profile.bloodGroup || '',
         height: profile.height || '',
         weight: profile.weight || '',
@@ -86,38 +71,55 @@ const UserProfile = () => {
         emRelation: profile.emergencyContact?.relation || '',
         emPhone: profile.emergencyContact?.phone || '',
         specialization: profile.specialization || '',
-        experience: profile.experience || '',
+        experience: profile.experience ?? '',
         hospital: profile.hospital || '',
-        consultationFee: profile.consultationFee || '',
+        consultationFee: profile.consultationFee ?? '',
         bio: profile.bio || ''
       });
     }
     setLoading(false);
-  };
+  }, [user, savedProfile, authLoading, isAuthenticated, isEditing, navigate, settings]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
     setUserData({ ...userData, [name]: value });
   };
 
-  const handleSave = async () => {
+  const handleSave = async event => {
+    event.preventDefault();
+    if (isSaving) return;
+    setSaveError('');
+    const fullName = [userData.firstName.trim(), userData.lastName.trim()].filter(Boolean).join(' ');
+    if (fullName.length < 2 || fullName.length > 80) return setSaveError('Enter a name between 2 and 80 characters.');
+    if (!/^\d{10}$/.test(userData.phone)) return setSaveError('Enter a 10-digit phone number.');
+    if (user.role === 'patient' && userData.emPhone && !/^\d{10}$/.test(userData.emPhone)) {
+      return setSaveError('Enter a 10-digit emergency contact phone number.');
+    }
+    if (user.role === 'doctor' && !userData.hospital.trim()) return setSaveError('Enter the hospital or clinic name.');
+
     setIsSaving(true);
     try {
+      if (user.role === 'admin') {
+        await updateAccount({ fullName, phone: userData.phone });
+        setIsEditing(false);
+        setSaveSuccess('Profile updated.');
+        return;
+      }
       let res;
       if (user.role === 'doctor') {
         const payload = {
-          fullName: `${userData.firstName} ${userData.lastName}`.trim(),
+          fullName,
           phone: userData.phone,
           specialization: userData.specialization,
-          experience: userData.experience ? Number(userData.experience) : null,
-          hospital: userData.hospital,
-          consultationFee: userData.consultationFee ? Number(userData.consultationFee) : null,
+          experience: userData.experience !== '' ? Number(userData.experience) : null,
+          hospital: userData.hospital.trim(),
+          consultationFee: userData.consultationFee !== '' ? Number(userData.consultationFee) : null,
           bio: userData.bio
         };
         res = await doctorAPI.updateProfile(payload);
       } else {
         const payload = {
-          fullName: `${userData.firstName} ${userData.lastName}`.trim(),
+          fullName,
           phone: userData.phone,
           dateOfBirth: userData.dob,
           gender: userData.gender,
@@ -136,14 +138,15 @@ const UserProfile = () => {
       }
 
       if (res.data.success) {
+        if (await refreshProfile() === false) {
+          setSaveError('Saved, but the profile could not be refreshed. Please reload to see the latest details.');
+          return;
+        }
         setIsEditing(false);
-        setSaveSuccess(true);
-        await refreshProfile();
-        setTimeout(() => setSaveSuccess(false), 3000);
-      }
+        setSaveSuccess('Profile updated.');
+      } else setSaveError(res.data.message || 'Could not update profile.');
     } catch (error) {
-      console.error('Failed to save profile:', error);
-      alert(error.response?.data?.message || 'Failed to update profile.');
+      setSaveError(error.response?.data?.message || 'Failed to update profile.');
     } finally {
       setIsSaving(false);
     }
@@ -177,8 +180,8 @@ const UserProfile = () => {
     setAvatarUploading(true);
     try {
       await uploadAvatar(file);
-      setSaveSuccess(true);
-      setTimeout(() => setSaveSuccess(false), 3000);
+      setPhotoFailed(false);
+      setSaveSuccess('Photo updated.');
     } catch (error) {
       setAvatarError(error.response?.data?.message || 'Failed to upload the image.');
     } finally {
@@ -231,8 +234,7 @@ const UserProfile = () => {
     try {
       await changePassword(pwForm.currentPassword, pwForm.newPassword);
       setShowPasswordModal(false);
-      setSaveSuccess(true);
-      setTimeout(() => setSaveSuccess(false), 3000);
+      setSaveSuccess('Password changed. Other devices have been signed out.');
     } catch (error) {
       const data = error.response?.data;
       setPwErrors(
@@ -245,12 +247,7 @@ const UserProfile = () => {
     }
   };
 
-  const handleLogout = () => {
-    logout();
-    navigate('/login');
-  };
-
-  if (loading) {
+  if (loading || authLoading || !user || !isAuthenticated) {
     return (
       <div className="profile-page" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
         <Loader size={40} style={{ animation: 'spin 1s linear infinite' }} />
@@ -269,11 +266,11 @@ const UserProfile = () => {
           </Link>
           <div className="header-titles flex-between">
             <div>
-              <h1>My Profile</h1>
-              <p>Manage your personal and health information.</p>
+              <h1>{settings ? 'Settings' : 'My Profile'}</h1>
+              <p>{settings ? "Manage your preferences and sign-in options." : "Manage your account details."}</p>
             </div>
-            {!isEditing && (
-              <button className="btn-primary" onClick={() => setIsEditing(true)}>
+            {!isEditing && !settings && (savedProfile || user.role === "admin") && (
+              <button className="btn-primary" onClick={() => { setSaveError(""); setIsEditing(true); }}>
                 <Edit2 size={16} /> Edit Profile
               </button>
             )}
@@ -283,9 +280,9 @@ const UserProfile = () => {
 
       {/* SUCCESS MESSAGE */}
       {saveSuccess && (
-        <div className="toast-success">
+        <div className="toast-success" role="status">
           <CheckCircle size={20} />
-          Profile updated successfully!
+          {saveSuccess}
         </div>
       )}
 
@@ -306,6 +303,7 @@ const UserProfile = () => {
         </div>
       )}
 
+      {settings ? <AccountSettings openPassword={openPasswordModal} /> : (
       <div className="profile-layout">
 
         {/* LEFT COLUMN: OVERVIEW CARD */}
@@ -313,8 +311,8 @@ const UserProfile = () => {
 
           <div className="profile-card main-profile-card">
             <div className="avatar-wrapper">
-              {user?.avatar ? (
-                <img src={assetUrl(user.avatar)} alt="Profile" className="avatar-huge avatar-image" />
+              {user?.avatar && !photoFailed ? (
+                <img onError={() => setPhotoFailed(true)} src={assetUrl(user.avatar)} alt="Profile" className="avatar-huge avatar-image" />
               ) : (
                 <div className="avatar-huge">
                   {userData.firstName[0]}{userData.lastName[0]}
@@ -342,7 +340,7 @@ const UserProfile = () => {
             {avatarError && <p className="avatar-error">{avatarError}</p>}
 
             <h2 className="profile-name">{userData.firstName} {userData.lastName}</h2>
-            <p className="profile-id">{user?.role === 'doctor' ? 'Doctor' : 'Patient'} ID: {user?.id?.slice(-6).toUpperCase() || 'N/A'}</p>
+            <p className="profile-id">{user.role} ID: {user?.id?.slice(-6).toUpperCase() || 'N/A'}</p>
 
             <div className="contact-info-list">
               <div className="info-item">
@@ -354,8 +352,10 @@ const UserProfile = () => {
             </div>
           </div>
 
+          {!isEditing && <Link to="/settings" className="profile-settings-link">Account settings →</Link>}
+
           {/* EMERGENCY CONTACT (Only for patient) */}
-          {user?.role !== 'doctor' && (
+          {user.role === 'patient' && (
             <div className="profile-card">
               <div className="card-header">
                 <Shield size={18} className="text-red" />
@@ -384,7 +384,7 @@ const UserProfile = () => {
           <div className="profile-card detailed-card">
 
             {isEditing ? (
-              <div className="edit-mode-container">
+              <form onSubmit={handleSave} className="edit-mode-container">
                 <div className="form-section">
                   <h3><User size={18} /> Basic Information</h3>
                   <div className="form-grid">
@@ -429,7 +429,7 @@ const UserProfile = () => {
                       </div>
                     </div>
                   </div>
-                ) : (
+                ) : user.role === "patient" && (
                   <>
                     <div className="input-group">
                       <label>Date of Birth</label>
@@ -482,15 +482,16 @@ const UserProfile = () => {
                   </>
                 )}
 
+                {saveError && <p className="pw-form-error" role="alert">{saveError}</p>}
                 <div className="form-actions">
-                  <button className="btn-outline" onClick={() => { setIsEditing(false); loadProfileData(); }}>
+                  <button type="button" className="btn-outline" disabled={isSaving} onClick={() => setIsEditing(false)}>
                     <X size={18} /> Cancel
                   </button>
-                  <button className="btn-primary" onClick={handleSave} disabled={isSaving}>
+                  <button type="submit" className="btn-primary" disabled={isSaving || avatarUploading}>
                     {isSaving ? "Saving..." : <><Save size={18} /> Save Changes</>}
                   </button>
                 </div>
-              </div>
+              </form>
             ) : (
               <div className="view-mode-container">
 
@@ -498,7 +499,11 @@ const UserProfile = () => {
                   <div className="section-header-row">
                     <h3><User size={18} /> Basic Information</h3>
                   </div>
-                  <div className="data-grid">
+                  {!savedProfile && user.role !== 'admin' && <p role="alert">Profile details unavailable. <button onClick={refreshProfile}>Retry</button></p>}
+                  {user.role !== 'patient' ? <div className="data-grid">
+                    <div className="data-item"><span className="data-label">Account type</span><strong>{user.role}</strong></div>
+                    {user.role === 'admin' && <div className="data-item"><span className="data-label">Hospital ID</span><strong>{savedProfile?.hospitalId || 'Not set'}</strong></div>}
+                  </div> : <div className="data-grid">
                     <div className="data-item">
                       <span className="data-label">Date of Birth</span>
                       <strong className="data-value">{userData.dob || 'Not set'}</strong>
@@ -507,7 +512,7 @@ const UserProfile = () => {
                       <span className="data-label">Gender</span>
                       <strong className="data-value">{userData.gender || 'Not set'}</strong>
                     </div>
-                  </div>
+                  </div>}
                 </div>
 
                 {user.role === 'doctor' ? (
@@ -522,11 +527,11 @@ const UserProfile = () => {
                       </div>
                       <div className="data-item">
                         <span className="data-label">Experience</span>
-                        <strong className="data-value">{userData.experience ? `${userData.experience} Years` : 'Not set'}</strong>
+                        <strong className="data-value">{userData.experience !== '' ? `${userData.experience} Years` : 'Not set'}</strong>
                       </div>
                       <div className="data-item">
                         <span className="data-label">Consultation Fee</span>
-                        <strong className="data-value">{userData.consultationFee ? `₹${userData.consultationFee}` : 'Not set'}</strong>
+                        <strong className="data-value">{userData.consultationFee !== '' ? `₹${userData.consultationFee}` : 'Not set'}</strong>
                       </div>
                       <div className="data-item full-width">
                         <span className="data-label">Hospital/Clinic</span>
@@ -538,12 +543,12 @@ const UserProfile = () => {
                       </div>
                     </div>
                   </div>
-                ) : (
+                ) : user.role === "patient" && (
                   <div className="data-section mt-4">
                     <div className="section-header-row">
                       <h3><Activity size={18} /> Medical Profile</h3>
                     </div>
-                    <p className="health-note">This data is used to personalize your AI Assistant insights and report analysis.</p>
+                    <p className="health-note">Keep these details up to date. Leave unknown measurements blank.</p>
 
                     <div className="health-metrics-row">
                       <div className="metric-box bg-red-light">
@@ -586,46 +591,9 @@ const UserProfile = () => {
             )}
           </div>
 
-          {/* ACCOUNT SETTINGS */}
-          {!isEditing && (
-            <div className="profile-card">
-              <h3>Account Settings</h3>
-              <div className="settings-list">
-                <button className="setting-btn" onClick={openPasswordModal}>
-                  <div className="setting-info">
-                    <Lock size={18} className="text-muted" />
-                    <span>Change Password</span>
-                  </div>
-                  <ChevronLeft size={16} className="rotate-180 text-muted" />
-                </button>
-                <button className="setting-btn">
-                  <div className="setting-info">
-                    <Bell size={18} className="text-muted" />
-                    <span>Notification Preferences</span>
-                  </div>
-                  <ChevronLeft size={16} className="rotate-180 text-muted" />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* PRIVACY & SECURITY */}
-          {!isEditing && (
-            <div className="profile-card security-card">
-              <h3>Privacy & Security</h3>
-              <p className="privacy-text">
-                Your medical data is encrypted and strictly private. HealthSphere complies with standard healthcare data protection regulations.
-              </p>
-              <div className="danger-zone">
-                <button className="btn-text-danger" onClick={handleLogout}>
-                  <LogOut size={16} /> Logout from all devices
-                </button>
-              </div>
-            </div>
-          )}
-
         </main>
       </div>
+      )}
 
       {/* CHANGE PASSWORD MODAL */}
       {showPasswordModal && (

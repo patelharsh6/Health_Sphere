@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useCatalogItem } from './Directory';
+import { useParams, useLocation, Link } from 'react-router-dom';
 import { 
   Activity, ShieldCheck, AlertTriangle, 
   Pill, Info, ChevronDown, ChevronUp, Thermometer, 
@@ -26,7 +27,7 @@ const CollapsibleSection = ({ title, icon, children, defaultOpen = true, type = 
           {icon}
           <h2>{title}</h2>
         </div>
-        <button className="toggle-btn">
+        <button type="button" className="toggle-btn" aria-label={title} aria-expanded={isOpen}>
           {isOpen ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
         </button>
       </div>
@@ -37,71 +38,30 @@ const CollapsibleSection = ({ title, icon, children, defaultOpen = true, type = 
 
 const DiseaseDetail = () => {
   const { slug } = useParams();
-  const [disease, setDisease] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const directory = useLocation().state?.directory;
+  const backTo = "/diseases" + (directory ? "?" + directory : "");
+  const { item: disease, loading, error, reload } = useCatalogItem(aiAPI.getDiseaseBySlug, slug);
 
-  useEffect(() => {
-    if (slug) {
-      fetchDisease();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slug]);
-
-  const fetchDisease = async () => {
-    try {
-      setLoading(true);
-      setError('');
-      const res = await aiAPI.getDiseaseBySlug(slug);
-      if (res.data.success && res.data.data) {
-        setDisease(res.data.data);
-      } else {
-        setError('Disease not found.');
-      }
-    } catch (err) {
-      // A 404 means this slug genuinely is not in the catalog; anything else is
-      // a connectivity or server problem and should say so rather than
-      // pretending the condition does not exist.
-      setError(
-        err.response?.status === 404
-          ? 'Disease not found.'
-          : err.response?.data?.message ||
-              'Could not load this condition. Please check your connection and try again.'
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  if (loading) {
-    return (
-      <div className="disease-page" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
-        <div style={{ textAlign: 'center' }}>
-          <Loader size={40} style={{ animation: 'spin 1s linear infinite' }} />
-          <p style={{ marginTop: '16px', color: '#94a3b8' }}>Loading disease details...</p>
-        </div>
-      </div>
-    );
-  }
-
+  if (loading) return <div className="directory-status" role="status"><Loader /> Loading details…</div>;
   if (error || !disease) {
     return (
-      <div className="disease-page" style={{ textAlign: 'center', padding: '60px' }}>
-        <AlertCircle size={48} style={{ color: '#ef4444', marginBottom: '16px' }} />
-        <h2>{error || 'Disease not found'}</h2>
-        <Link to="/symptoms" style={{ color: '#14b8a6', marginTop: '12px', display: 'inline-block' }}>← Back to Symptom Checker</Link>
+      <div className="directory-status" role="alert">
+        <AlertCircle />
+        <h2>{error === "offline" ? "Could not load details" : "Disease not found"}</h2>
+        {error === "offline" && <button className="directory-retry" onClick={reload}>Try again</button>}
+        <Link to={backTo}>Back to Diseases</Link>
       </div>
     );
   }
 
   return (
-    <div className="disease-page">
+    <div key={slug} className="disease-page">
       
       {/* 1. DISEASE HEADER */}
       <header className="disease-hero">
         <div className="hero-container">
           <div className="breadcrumbs">
-            <Link to="/">Home</Link> / <Link to="/diseases">Diseases</Link> / <span>{disease.name}</span>
+            <Link to="/">Home</Link> / <Link to={backTo}>Diseases</Link> / <span>{disease.name}</span>
           </div>
           <div className="disease-badges">
             <span className="badge category">{disease.category}</span>
@@ -208,26 +168,22 @@ const DiseaseDetail = () => {
               <h3>When to See a Doctor</h3>
             </div>
             <p>Seek medical attention if symptoms persist or worsen. Consult a {disease.specialistType} for proper diagnosis.</p>
+            {disease.specialistType && <Link to={"/doctors?specialization=" + encodeURIComponent(disease.specialistType)}>Find doctors</Link>}
             <Link to={`/appointments?specialization=${encodeURIComponent(disease.specialistType || '')}`} className="book-btn-sidebar" style={{ textDecoration: 'none', display: 'block', textAlign: 'center' }}>
               Book Appointment
             </Link>
           </div>
 
-          {/* RELATED MEDICINES */}
-          {disease.relatedMedicines && disease.relatedMedicines.length > 0 && (
+          {disease.medicineLinks?.length > 0 && (
             <div className="related-panel">
-              <h3>Common Medicines</h3>
-              {disease.relatedMedicines.map((med, idx) => {
-                const medName = typeof med === 'string' ? med : med?.name || '';
-                return (
-                  <Link to="/medicines" key={idx} className="related-link" style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 0', textDecoration: 'none' }}>
-                    <Pill size={16} /> {medName}
-                  </Link>
-                );
-              })}
+              <h3>Related medicines</h3>
+              {disease.medicineLinks.map(item => (
+                <Link to={"/medicines/" + item.slug} key={item.slug} className="related-link">
+                  <Pill size={16} /> {item.name}
+                </Link>
+              ))}
             </div>
           )}
-
         </aside>
       </div>
     </div>

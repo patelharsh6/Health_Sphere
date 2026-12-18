@@ -287,3 +287,14 @@
   .modal-footer { flex-direction: column; gap: 15px; }
   .modal-footer .btn-primary-link { width: 100%; }
 }
+.doctor-listing-page .avail-badge { position: static; align-self: flex-start; margin-bottom: 12px; width: fit-content; }
+.avail-badge.status-neutral { background: #f1f5f9; color: #475569; }
+dialog.doctor-modal { position: fixed; margin: auto; padding: 0; border: 0; width: min(94vw,600px); overflow: auto; }
+dialog.doctor-modal::backdrop { background: rgba(15,23,42,.55); }
+.doctor-modal .modal-body { overflow: visible; }
+.profile-slots { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.profile-slots a, .doctor-modal input[type=date] { padding: 8px 12px; border-radius: 8px; border: 1px solid #cbd5e1; color: #115e59; }
+.profile-slots a:hover { background: #ccfbf1; }
+
+.doctor-listing-page .directory-tools { margin: -10px 0; }
+.doctor-listing-page :is(.doctor-card, .doctor-modal) { overflow-wrap: anywhere; }

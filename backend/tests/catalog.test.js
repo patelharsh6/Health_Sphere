@@ -252,3 +252,29 @@ describe('AI chat auth', () => {
     expect(res.status).toBe(404);
   });
 });
+
+test('symptoms reject malformed input and skip routine matches for emergency messages', async () => {
+  const check = symptoms => api().post('/api/ai/symptom-check').send({ symptoms });
+  await check([null]).expect(400);
+  await check(['   ']).expect(400);
+  await check(['(']).expect(400);
+  await createDisease({ name: 'Example', symptoms: ['mild fever', 'cough'] });
+  expect((await check(['FEVER', 'fever'])).body.data[0].matchedSymptoms).toEqual(['mild fever']);
+  expect((await check(['ever'])).body.data).toEqual([]);
+  const urgent = await check(['Shortness   of breath', 'fever']);
+  expect(urgent.body).toMatchObject({ isEmergency: true, data: [] });
+});
+
+test('chat retains safety flags, source and follow-ups without accepting the disclaimer', async () => {
+  const { token, user } = await createPatient({ userFields: { aiDisclaimerAccepted: false } });
+  const send = body => api().post('/api/ai/chat').set(...auth(token)).send(body);
+  await send({ message: '  ' }).expect(400);
+  await send({ message: 'a'.repeat(2001) }).expect(400);
+  const { body: { sessionId } } = await send({ message: 'hello' }).expect(200);
+  await send({ message: 'chest pain', sessionId }).expect(200);
+  const { body: { data } } = await api().get('/api/ai/chat/' + sessionId).set(...auth(token)).expect(200);
+  expect(data.messages).toHaveLength(4);
+  expect(data.messages[1].suggestions.length).toBeGreaterThan(0);
+  expect(data.messages[3]).toMatchObject({ isEmergency: true, source: 'Emergency guidance' });
+  expect((await require('../src/models/User').findById(user._id)).aiDisclaimerAccepted).toBe(false);
+});

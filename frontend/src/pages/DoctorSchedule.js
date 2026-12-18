@@ -23,6 +23,7 @@ const DoctorSchedule = () => {
   const [selectedDay, setSelectedDay] = useState('Monday');
   const [isSaving, setIsSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState('');
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -42,6 +43,7 @@ const DoctorSchedule = () => {
   const fetchData = async () => {
     try {
       setLoading(true);
+      setFailed(false);
       const [scheduleRes, upcomingRes] = await Promise.all([
         doctorAPI.getSchedule(),
         doctorAPI.getUpcoming()
@@ -54,20 +56,24 @@ const DoctorSchedule = () => {
         setUpcomingAppointments(upcomingRes.data.data);
       }
     } catch (error) {
-      console.error('Failed to fetch schedule data:', error);
+      setFailed(true);
     } finally {
       setLoading(false);
     }
   };
 
   const toggleDayEnabled = (day) => {
+    if (isSaving) return;
+    setSaveMessage('');
     setSchedule(prev => ({
       ...prev,
-      [day]: { ...prev[day], enabled: !prev[day].enabled, slots: prev[day].enabled ? [] : prev[day].slots }
+      [day]: { ...prev[day], enabled: !prev[day].enabled }
     }));
   };
 
   const toggleSlot = (day, slot) => {
+    if (isSaving) return;
+    setSaveMessage('');
     setSchedule(prev => {
       const daySchedule = prev[day];
       const newSlots = daySchedule.slots.includes(slot)
@@ -108,6 +114,10 @@ const DoctorSchedule = () => {
       </div>
     );
   }
+
+  if (failed) return <div role="alert" className="staff-feedback">
+    Schedule unavailable. <button onClick={fetchData}>Retry</button>
+  </div>;
 
   return (
     <div className="ds-page">
@@ -192,7 +202,7 @@ const DoctorSchedule = () => {
 
                 {schedule[selectedDay]?.enabled ? (
                   <div className="ds-slot-grid">
-                    {TIME_SLOTS.map(slot => {
+                    {[...new Set([...TIME_SLOTS, ...schedule[selectedDay].slots])].sort().map(slot => {
                       const isActive = schedule[selectedDay]?.slots.includes(slot);
                       return (
                         <button
@@ -225,6 +235,7 @@ const DoctorSchedule = () => {
               </div>
 
               <div className="ds-appt-list">
+                {!upcomingAppointments.length && <p>No upcoming appointments.</p>}
                 {upcomingAppointments.map(appt => {
                    const statusStyle = getStatusColor(appt.status);
                    return (
@@ -252,7 +263,7 @@ const DoctorSchedule = () => {
               {/* Quick Info */}
               <div className="ds-quick-info">
                 <Activity size={16} />
-                <span>Consultation duration: ~30 minutes per slot</span>
+                <span>All appointment times are in IST</span>
               </div>
             </div>
           </div>

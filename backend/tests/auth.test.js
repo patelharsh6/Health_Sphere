@@ -48,14 +48,21 @@ describe('POST /api/auth/register', () => {
     expect(await User.countDocuments({ email: base.email })).toBe(1);
   });
 
-  it('creates an Admin document carrying hospitalId', async () => {
-    const res = await api().post('/api/auth/register').send({
-      ...base, email: 'admin.new@example.com', role: 'admin', hospitalId: 'HOSP-42',
-    });
-
-    expect(res.status).toBe(201);
-    const admin = await Admin.findOne().populate('user');
-    expect(admin.hospitalId).toBe('HOSP-42');
+  it('requires a configured invitation for admin registration', async () => {
+    const payload = { ...base, email: 'admin.new@example.com', role: 'admin', hospitalId: 'HOSP-42' };
+    const previous = process.env.ADMIN_INVITE_CODE;
+    try {
+      delete process.env.ADMIN_INVITE_CODE;
+      await api().post('/api/auth/register').send(payload).expect(403);
+      process.env.ADMIN_INVITE_CODE = 'test-only-invitation';
+      await api().post('/api/auth/register').send({ ...payload, inviteCode: 'wrong' }).expect(403);
+      expect(await User.countDocuments({ role: 'admin' })).toBe(0);
+      await api().post('/api/auth/register').send({ ...payload, inviteCode: 'test-only-invitation' }).expect(201);
+      expect((await Admin.findOne()).hospitalId).toBe('HOSP-42');
+    } finally {
+      if (previous === undefined) delete process.env.ADMIN_INVITE_CODE;
+      else process.env.ADMIN_INVITE_CODE = previous;
+    }
   });
 
   it('creates a self-registered doctor as unverified', async () => {
@@ -258,5 +265,34 @@ describe('Role guards', () => {
     const { token } = await createDoctor();
     const res = await api().get('/api/admin/stats').set(...auth(token));
     expect(res.status).toBe(403);
+  });
+});
+
+describe('Account settings', () => {
+  it('saves only supported fields for the caller and validates changes', async () => {
+    const { token } = await createPatient();
+    const change = payload => api().patch('/api/auth/account').set(...auth(token)).send(payload);
+    expect((await change({ fullName: '', phone: '' })).status).toBe(400);
+    expect((await change({ reduceMotion: 'false' })).status).toBe(400);
+    const result = await change({ fullName: 'Updated Name', visitReminders: false, role: 'admin' });
+    expect(result.body.data).toMatchObject({ role: 'patient', fullName: 'Updated Name' });
+    const me = await api().get('/api/auth/me').set(...auth(token));
+    expect(me.body.data.user.preferences).toMatchObject({ visitReminders: false, reduceMotion: false });
+  });
+
+  it('revokes all previous sessions immediately and permits fresh sign-in', async () => {
+    const { token, user } = await createPatient();
+    const me = key => api().get('/api/auth/me').set(...auth(key));
+    const login = () => api().post('/api/auth/login').send({ email: user.email, password: VALID_PASSWORD });
+    const second = await login();
+    expect((await api().post('/api/auth/logout-all').set(...auth(token))).status).toBe(200);
+    expect((await me(token)).status).toBe(401);
+    expect((await me(second.body.data.token)).status).toBe(401);
+    const fresh = await login();
+    expect((await me(fresh.body.data.token)).status).toBe(200);
+    const updated = await api().put('/api/auth/password').set(...auth(fresh.body.data.token))
+      .send({ currentPassword: VALID_PASSWORD, newPassword: 'NewPassword123!' });
+    expect((await me(fresh.body.data.token)).status).toBe(401);
+    expect((await me(updated.body.data.token)).status).toBe(200);
   });
 });

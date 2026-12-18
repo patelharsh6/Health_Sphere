@@ -1,3 +1,4 @@
+import { clinicToday } from './useAppointmentSlots';
 import React, { useState, useEffect } from 'react';
 import { 
   Activity, Calendar, FileText, Bot, RefreshCw,
@@ -143,6 +144,9 @@ const PatientDashboard = () => {
           </div>
         </header>
 
+        {user?.preferences?.visitReminders !== false && appointments[0]?.date?.slice(0, 10) === clinicToday() && (
+          <Link className="visit-reminder" to="/my-appointments">Next appointment today at {appointments[0].time} IST · View visits →</Link>
+        )}
         {/* QUICK ACTIONS */}
         <div className="quick-actions-grid">
           <Link to="/symptoms" className="action-card btn-teal" style={{ textDecoration: 'none', color: 'inherit' }}>

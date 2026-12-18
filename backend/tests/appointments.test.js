@@ -119,6 +119,7 @@ describe('Double-booking', () => {
     const p2 = await createPatient();
     const doctor = await createDoctor();
     const date = nextWeekday('Wednesday');
+    date.setUTCDate(date.getUTCDate() + 7);
 
     const first = await book(p1.token, doctor, date, '09:00');
     expect(first.status).toBe(201);
@@ -128,6 +129,7 @@ describe('Double-booking', () => {
       .set(...auth(p1.token))
       .send({ cancellationReason: 'Changed my mind' });
     expect(cancel.status).toBe(200);
+    expect(cancel.body.data.cancellationReason).toBe('Changed my mind');
 
     const second = await book(p2.token, doctor, date, '09:00');
     expect(second.status).toBe(201);
@@ -206,5 +208,37 @@ describe('GET /api/doctors/:id/slots', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.data).toEqual([]);
+  });
+});
+
+describe('patient appointment management', () => {
+  it('prevents a patient booking or moving to the same start time across doctors', async () => {
+    const patient = await createPatient();
+    const doctors = [await createDoctor(), await createDoctor()];
+    const day = nextWeekday('Monday');
+    const results = await Promise.all(doctors.map(d => book(patient.token, d, day, '09:00')));
+    expect(results.map(r => r.status).sort()).toEqual([201, 409]);
+    const second = await book(patient.token, doctors[results.findIndex(r => r.status === 409)], day, '10:00');
+    const move = time => api().put('/api/appointments/' + second.body.data._id + '/reschedule')
+      .set(...auth(patient.token)).send({ date: ymd(day), time });
+    expect((await move('09:00')).status).toBe(409);
+    expect((await move('10:00')).status).toBe(400);
+    expect((await Appointment.findById(second.body.data._id)).auditTrail).toHaveLength(0);
+  });
+
+  it('filters by provider and date before paging and returns the profile for rebooking', async () => {
+    const patient = await createPatient();
+    const doctor = await createDoctor({ hospital: 'Sun (West)' });
+    const day = nextWeekday('Monday');
+    await book(patient.token, doctor, day, '09:00');
+    await book(patient.token, await createDoctor(), day, '10:00');
+    const list = query => api().get('/api/appointments').set(...auth(patient.token)).query(query);
+    const results = await list({ status: 'upcoming', search: '(West', date: ymd(day), limit: 1 });
+    expect(results.body.count).toBe(1);
+    expect(results.body.data[0].hospital).toBe('Sun (West)');
+    expect((await list({ date: '2099-02-30' })).status).toBe(400);
+    await Appointment.updateOne({ doctor: doctor.user._id }, { status: 'completed' });
+    const completed = await list({ status: 'completed' });
+    expect(completed.body.data[0].doctorProfileId).toBe(String(doctor.profile._id));
   });
 });

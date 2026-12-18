@@ -71,7 +71,8 @@ function App() {
         <Route path="/analysis" element={<ReportAnalysis />} />
         <Route path="/doctors" element={<DoctorListing />} />
         <Route path="/my-appointments" element={<AppointmentHistory />} />
-        <Route path="/profile" element={<UserProfile />} />
+        <Route path="/profile" element={<UserProfile key="profile" />} />
+        <Route path="/settings" element={<UserProfile key="settings" settings />} />
 
         {/* Informational & Policy Pages */}
         <Route path="/about" element={<InfoPage />} />

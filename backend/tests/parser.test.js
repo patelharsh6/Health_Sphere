@@ -184,3 +184,22 @@ describe('calculateRisk', () => {
     expect(calculateRisk([{ status: 'bogus' }, ...mk(9, 'normal')]).riskLevel).toBe('low');
   });
 });
+
+test('reference intervals, inequalities and incompatible units cannot become exact results', () => {
+  expect(extractMetrics('Hemoglobin 13.5 - 17.5 g/dL')).toEqual([]);
+  expect(extractMetrics('Total cholesterol < 200 mg/dL')).toEqual([]);
+  expect(extractMetrics('Fasting blood sugar 5.8 mmol/L')).toEqual([]);
+  const finding = { parameter: 'Hemoglobin', numericValue: 12, unit: 'g/dL' };
+  applyTrends([finding], [{ ...finding, unit: 'g/L', numericValue: 130 }]);
+  expect(finding.trend).toBe('');
+  const { buildRecommendations } = require('../src/utils/reportParser');
+  expect(buildRecommendations([]).join(' ')).not.toMatch(/normal/i);
+  expect(buildRecommendations([{ parameter: 'TSH', status: 'critical' }]).join(' ')).not.toMatch(/elevated|normal/i);
+});
+
+test('duplicate labels and grouped values cannot create unrelated readings', () => {
+  expect(extractMetrics('HDL Cholesterol 48 mg/dL\nHDL Cholesterol 48 mg/dL').map(f => f.parameter))
+    .toEqual(['HDL Cholesterol']);
+  expect(extractMetrics('Platelet Count 210,000 /uL')).toEqual([]);
+  expect(extractMetrics('Na+ 139 mEq/L')[0].parameter).toBe('Sodium');
+});

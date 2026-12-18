@@ -3,12 +3,13 @@ import {
   Mail, Lock, Eye, EyeOff, ShieldCheck,
   Activity, ArrowRight, CheckCircle, Heart
 } from 'lucide-react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import './Login.css';
 
 const Login = () => {
   const navigate = useNavigate();
+  const { booking, bookingDate, bookingTime, visits, accountPage, assistant } = useLocation().state || {};
   const { login } = useAuth();
   const [role, setRole] = useState('patient');
   const [showPassword, setShowPassword] = useState(false);
@@ -31,8 +32,14 @@ const Login = () => {
       const result = await login(formData.email, formData.password, role);
       if (result.success) {
         // Redirect based on role
-        if (result.user.role === 'patient') {
-          navigate('/dashboard');
+        if (['/profile', '/settings'].includes(accountPage)) {
+          navigate(accountPage, { replace: true });
+        } else if (assistant) {
+          navigate('/ai-assistant', { replace: true });
+        } else if (result.user.role === 'patient') {
+          navigate(booking ? '/appointments?' + new URLSearchParams({
+            doctorId: booking, ...(bookingDate && { date: bookingDate }), ...(bookingTime && { time: bookingTime }),
+          }) : visits ? '/my-appointments' : '/dashboard', { replace: true });
         } else if (result.user.role === 'doctor') {
           navigate('/doc-dashboard');
         } else {

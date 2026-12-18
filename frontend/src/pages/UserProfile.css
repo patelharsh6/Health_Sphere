@@ -276,3 +276,24 @@
   .pw-actions { flex-direction: column-reverse; }
   .pw-actions .btn-primary, .pw-actions .btn-outline { width: 100%; }
 }
+
+.account-settings { max-width: 760px; margin: 0 auto; padding: 0 20px; }
+.profile-page .profile-card { min-width: 0; overflow-wrap: anywhere; }
+.account-settings h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; font-size: 19px; color: #0f172a; }
+.account-settings p { color: #475569; margin: 10px 0; }
+.profile-settings-link, .visit-reminder { display: block; color: #0f766e; background: #ecfdf5; border-radius: 10px; padding: 14px 16px; font-weight: 600; text-decoration: none; margin-bottom: 18px; }
+.profile-settings-link:hover, .visit-reminder:hover { background: #ccfbf1; }
+.preference-row { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 15px 0; font-weight: 600; color: #1e293b; cursor: pointer; }
+.preference-row + .preference-row { border-top: 1px solid #e2e8f0; }
+.preference-row small { display: block; font-weight: 400; margin-top: 4px; line-height: 1.5; color: #475569; }
+.preference-row input { width: 20px; height: 20px; flex-shrink: 0; accent-color: #0f766e; }
+.confirm-logout { padding: 12px; border-radius: 10px; background: #fff1f2; }
+.confirm-logout button { margin-right: 12px; }
+.account-settings [role=status] { color: #0f766e; }
+.profile-page .pw-modal { max-height: 90vh; overflow-y: auto; }
+.profile-page .header-titles { gap: 12px; flex-wrap: wrap; }
+.profile-page .profile-main { min-width: 0; }
+html.hs-reduce-motion *, html.hs-reduce-motion *::before, html.hs-reduce-motion *::after {
+  animation-duration: .01ms !important; animation-iteration-count: 1 !important;
+  transition-duration: .01ms !important; scroll-behavior: auto !important;
+}
