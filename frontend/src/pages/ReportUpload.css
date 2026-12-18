@@ -250,3 +250,8 @@
   .upload-actions { flex-direction: column; }
   .file-preview-card { flex-direction: column; align-items: flex-start; gap: 15px; }
 }
+.upload-page #report-type { border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; font: inherit; }
+.upload-page .recent-details { min-width: 0; overflow-wrap: anywhere; }
+.upload-page .recent-details a { color: #0f766e; }
+.upload-page .recent-meta .status-dot { width: auto; height: auto; padding: 4px 8px; border-radius: 6px; }
+.upload-page .recent-actions { opacity: 1; }

@@ -1,3 +1,4 @@
+import { SPECIALIZATIONS } from '../specializations';
 import React, { useState } from 'react';
 import {
   User, Mail, Lock, Phone, Calendar,
@@ -30,6 +31,7 @@ const Signup = () => {
     medicalLicense: '',
     specialization: '',
     hospitalId: '',
+    inviteCode: '',
     termsAccepted: false,
     aiDisclaimerAccepted: false
   });
@@ -96,11 +98,12 @@ const Signup = () => {
           payload.specialization = formData.specialization;
         } else if (role === 'admin') {
           payload.hospitalId = formData.hospitalId;
+          payload.inviteCode = formData.inviteCode;
         }
 
         const result = await register(payload);
         if (result.success) {
-          const registeredRole = result.data?.user?.role || role;
+          const registeredRole = result.user?.role || role;
           if (registeredRole === 'doctor') {
             navigate('/doc-dashboard');
           } else if (registeredRole === 'admin') {
@@ -294,13 +297,7 @@ const Signup = () => {
                   <label>Specialization</label>
                   <select name="specialization" className="su-select" value={formData.specialization} onChange={handleChange}>
                     <option value="">Select</option>
-                    <option value="General Physician">General Physician</option>
-                    <option value="Cardiologist">Cardiologist</option>
-                    <option value="Dermatologist">Dermatologist</option>
-                    <option value="Neurologist">Neurologist</option>
-                    <option value="Pediatrician">Pediatrician</option>
-                    <option value="Orthopedist">Orthopedist</option>
-                    <option value="Psychiatrist">Psychiatrist</option>
+                    {SPECIALIZATIONS.slice(1).map(spec => <option key={spec}>{spec}</option>)}
                   </select>
                   {errors.specialization && <span className="su-error">{errors.specialization}</span>}
                 </div>
@@ -309,12 +306,18 @@ const Signup = () => {
 
             {role === 'admin' && (
               <div className="su-input-group">
-                <label>Hospital ID / Code</label>
+                <label>Hospital ID</label>
                 <div className="su-input-wrapper">
                   <Building size={18} />
                   <input type="text" name="hospitalId" placeholder="HOSP-001" value={formData.hospitalId} onChange={handleChange} />
                 </div>
                 {errors.hospitalId && <span className="su-error">{errors.hospitalId}</span>}
+                <label htmlFor="admin-invite">Administrator invitation code</label>
+                <div className="su-input-wrapper">
+                  <Lock size={18} />
+                  <input id="admin-invite" type="password" autoComplete="off" required name="inviteCode"
+                    value={formData.inviteCode} onChange={handleChange} />
+                </div>
               </div>
             )}
 

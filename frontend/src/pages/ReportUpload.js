@@ -1,3 +1,4 @@
+import { clinicToday } from './useAppointmentSlots';
 import React, { useState, useRef, useEffect } from 'react';
 import { 
   UploadCloud, FileText, Trash2, RefreshCw, 
@@ -21,14 +22,21 @@ const ReportUpload = () => {
   const [recentUploads, setRecentUploads] = useState([]);
   const [loadingReports, setLoadingReports] = useState(true);
   
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(1);
+  const [listError, setListError] = useState(false);
+  const [deleting, setDeleting] = useState(null);
+  const latest = useRef(0);
   const fileInputRef = useRef(null);
 
-  const [formData, setFormData] = useState({
+  const initialForm = {
+    type: 'other',
     reportName: '',
     doctorName: '',
-    reportDate: new Date().toISOString().split('T')[0],
+    reportDate: clinicToday(),
     hospitalName: ''
-  });
+  };
+  const [formData, setFormData] = useState(initialForm);
 
   useEffect(() => {
     if (authLoading) return;
@@ -38,18 +46,36 @@ const ReportUpload = () => {
     }
     fetchRecentReports();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAuthenticated, authLoading]);
+  }, [isAuthenticated, authLoading, page]);
 
   const fetchRecentReports = async () => {
+    const request = ++latest.current;
+    setLoadingReports(true);
+    setListError(false);
     try {
-      const res = await reportAPI.getMyReports({ limit: 5 });
-      if (res.data.success) {
-        setRecentUploads(res.data.data);
-      }
-    } catch (error) {
-      console.error('Failed to fetch reports:', error);
+      const { data } = await reportAPI.getMyReports({ limit: 5, page });
+      if (request !== latest.current) return;
+      if (page > data.pages) setPage(data.pages);
+      setPages(data.pages);
+      setRecentUploads(data.data);
+    } catch {
+      if (request === latest.current) setListError(true);
     } finally {
-      setLoadingReports(false);
+      if (request === latest.current) setLoadingReports(false);
+    }
+  };
+
+  const deleteReport = async report => {
+    if (!window.confirm('Permanently delete ' + report.title + ' and its analysis?')) return;
+    setDeleting(report._id);
+    try {
+      await reportAPI.delete(report._id);
+      if (uploadedReportId === report._id) setUploadSuccess(false);
+      await fetchRecentReports();
+    } catch {
+      alert('Could not delete this report. Please try again.');
+    } finally {
+      setDeleting(null);
     }
   };
 
@@ -78,6 +104,10 @@ const ReportUpload = () => {
   };
 
   const handleFileSelection = (selectedFile) => {
+    if (!selectedFile.size || selectedFile.size > 10 * 1024 * 1024) {
+      alert('Choose a non-empty file up to 10 MB.');
+      return;
+    }
     const validTypes = ['application/pdf', 'image/jpeg', 'image/png'];
     if (!validTypes.includes(selectedFile.type)) {
       alert('Please upload a PDF, JPG, or PNG file.');
@@ -101,7 +131,7 @@ const ReportUpload = () => {
 
   const handleUpload = async (withAI = false) => {
     if (!file) return;
-    if (!formData.reportName) {
+    if (!formData.reportName.trim()) {
       alert("Please enter a report name.");
       return;
     }
@@ -109,50 +139,32 @@ const ReportUpload = () => {
     setIsUploading(true);
     setUploadProgress(0);
 
-    // Simulate progress for UX
-    const progressInterval = setInterval(() => {
-      setUploadProgress(prev => {
-        if (prev >= 90) {
-          clearInterval(progressInterval);
-          return 90;
-        }
-        return prev + 10;
-      });
-    }, 200);
-
     try {
       const uploadData = new FormData();
       uploadData.append('file', file);
-      uploadData.append('title', formData.reportName);
-      uploadData.append('type', 'other');
+      uploadData.append('title', formData.reportName.trim());
+      uploadData.append('type', formData.type);
+      uploadData.append('analyze', String(withAI));
+      if (formData.reportDate) uploadData.append('reportDate', formData.reportDate);
+      if (formData.hospitalName.trim()) uploadData.append('labName', formData.hospitalName.trim());
+      if (formData.doctorName.trim()) uploadData.append('doctorName', formData.doctorName.trim());
 
-      const res = await reportAPI.upload(uploadData);
-      
-      clearInterval(progressInterval);
-      setUploadProgress(100);
-
-      if (res.data.success) {
-        const newId = res.data.data?._id;
-        setUploadedReportId(newId);
-        setTimeout(() => {
-          setIsUploading(false);
-          setUploadSuccess(true);
-          // Refresh recent uploads
-          fetchRecentReports();
-          // Reset form
-          setFile(null);
-          setUploadProgress(0);
-          if (withAI && newId) {
-            navigate(`/analysis/${newId}`);
-          }
-        }, 500);
-      }
+      const res = await reportAPI.upload(uploadData, ({ loaded, total }) => {
+        if (total) setUploadProgress(Math.min(99, Math.round(loaded * 100 / total)));
+      });
+      const newId = res.data.data._id;
+      setUploadedReportId(newId);
+      setUploadSuccess(true);
+      setFile(null);
+      setFormData(initialForm);
+      if (withAI) navigate('/analysis/' + newId);
+      else if (page === 1) fetchRecentReports();
+      else setPage(1);
     } catch (error) {
-      clearInterval(progressInterval);
+      alert(error.response?.data?.message || 'Upload failed. Please try again.');
+    } finally {
       setIsUploading(false);
       setUploadProgress(0);
-      console.error('Upload failed:', error);
-      alert(error.response?.data?.message || 'Upload failed. Please try again.');
     }
   };
 
@@ -181,6 +193,8 @@ const ReportUpload = () => {
         {/* LEFT COLUMN: UPLOAD & FORM */}
         <main className="upload-main-area">
           
+          <input type="file" aria-label="Report file" ref={fileInputRef} disabled={isUploading} accept=".pdf,.jpg,.jpeg,.png"
+            onChange={e => { handleFileChange(e); e.target.value = ''; }} hidden />
           {/* UPLOAD AREA */}
           {!file && !uploadSuccess && (
             <div 
@@ -190,13 +204,6 @@ const ReportUpload = () => {
               onDrop={handleDrop}
               onClick={() => fileInputRef.current.click()}
             >
-              <input 
-                type="file" 
-                ref={fileInputRef} 
-                onChange={handleFileChange} 
-                accept=".pdf, .jpg, .jpeg, .png" 
-                hidden 
-              />
               <div className="upload-icon-circle">
                 <UploadCloud size={40} />
               </div>
@@ -221,10 +228,10 @@ const ReportUpload = () => {
                   </div>
                 </div>
                 <div className="file-actions">
-                  <button className="icon-btn-text" onClick={() => fileInputRef.current.click()}>
+                  <button disabled={isUploading} className="icon-btn-text" onClick={() => fileInputRef.current.click()}>
                     <RefreshCw size={16} /> Replace
                   </button>
-                  <button className="icon-btn-text danger" onClick={removeFile}>
+                  <button disabled={isUploading} className="icon-btn-text danger" onClick={removeFile}>
                     <Trash2 size={16} /> Remove
                   </button>
                 </div>
@@ -247,6 +254,16 @@ const ReportUpload = () => {
               {!isUploading && (
                 <div className="report-details-form">
                   <h3>Report Details</h3>
+                  <div className="input-group">
+                    <label htmlFor="report-type">Report type</label>
+                    <select id="report-type" value={formData.type}
+                      onChange={e => setFormData({ ...formData, type: e.target.value })}>
+                      {Object.entries({ other: 'Other', blood_test: 'Blood test', urine_test: 'Urine test',
+                        xray: 'X-ray', mri: 'MRI', ct_scan: 'CT scan', ecg: 'ECG', ultrasound: 'Ultrasound' })
+                        .map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                    </select>
+                    <small>Analysis extracts printed lab values. It cannot interpret medical images.</small>
+                  </div>
                   
                   <div className="input-group">
                     <label>Report Name *</label>
@@ -303,10 +320,10 @@ const ReportUpload = () => {
               {!isUploading && (
                 <div className="upload-actions">
                   <button className="btn-secondary" onClick={() => handleUpload(false)}>
-                    <UploadCloud size={18} /> Secure Upload
+                    <UploadCloud size={18} /> Save only
                   </button>
                   <button className="btn-primary-ai" onClick={() => handleUpload(true)}>
-                    <Bot size={18} /> Upload & Analyze with AI
+                    <Bot size={18} /> Upload and analyze
                   </button>
                 </div>
               )}
@@ -322,7 +339,7 @@ const ReportUpload = () => {
               <div style={{ display: 'flex', gap: '1rem', justifyContent: 'center', marginTop: '1.25rem', flexWrap: 'wrap' }}>
                 {uploadedReportId && (
                   <Link to={`/analysis/${uploadedReportId}`} className="btn-primary" style={{ textDecoration: 'none', padding: '0.65rem 1.25rem', borderRadius: '8px', background: '#0d9488', color: 'white', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                    <Bot size={18} /> View AI Analysis →
+                    <Bot size={18} /> Open report →
                   </Link>
                 )}
                 <button className="btn-outline" onClick={() => setUploadSuccess(false)}>
@@ -335,7 +352,7 @@ const ReportUpload = () => {
           {/* SECURITY NOTE */}
           <div className="security-note">
             <ShieldCheck size={18} className="shield-icon" />
-            <p><strong>Bank-Grade Security:</strong> Your medical data is encrypted, securely stored, and strictly private.</p>
+            <p>You can save a report now and run analysis later. Administrators and doctors with a confirmed or completed visit can access your reports.</p>
           </div>
 
         </main>
@@ -343,11 +360,13 @@ const ReportUpload = () => {
         {/* RIGHT COLUMN: RECENT UPLOADS */}
         <aside className="recent-uploads-sidebar">
           <div className="sidebar-header">
-            <h3>Recent Uploads</h3>
+            <h3>My reports</h3>
+            <button className="icon-btn-text" onClick={fetchRecentReports} aria-label="Refresh reports"><RefreshCw size={16} /></button>
           </div>
           
           <div className="recent-list">
-            {loadingReports ? (
+            {listError ? <p role="alert">Reports unavailable. <button onClick={fetchRecentReports}>Retry</button></p>
+              : loadingReports ? (
               <div style={{ textAlign: 'center', padding: '24px' }}>
                 <Loader size={24} style={{ animation: 'spin 1s linear infinite' }} />
               </div>
@@ -358,19 +377,17 @@ const ReportUpload = () => {
                     <FileText size={20} />
                   </div>
                   <div className="recent-details">
-                    <h4>{report.title}</h4>
+                    <h4><Link to={'/analysis/' + report._id}>{report.title}</Link></h4>
                     <div className="recent-meta">
                       <span>{formatDate(report.uploadDate)}</span>
-                      <span className={`status-dot ${report.aiAnalysis?.summary ? 'analyzed' : 'pending'}`}>
-                        {report.aiAnalysis?.summary ? 'Analyzed' : 'Pending'}
+                      <span className={`status-dot ${report.status === 'analyzed' ? 'analyzed' : 'pending'}`}>
+                        {report.status}
                       </span>
                     </div>
                   </div>
                   <div className="recent-actions">
-                    {!report.aiAnalysis?.summary && (
-                      <button className="action-btn ai-btn" title="Analyze with AI"><Bot size={16} /></button>
-                    )}
-                    <button className="action-btn delete-btn" title="Delete"><Trash2 size={16} /></button>
+                    <button className="action-btn delete-btn" disabled={!!deleting} onClick={() => deleteReport(report)}
+                      aria-label={'Delete ' + report.title}><Trash2 size={16} /></button>
                   </div>
                 </div>
               ))
@@ -381,7 +398,11 @@ const ReportUpload = () => {
             )}
           </div>
           
-          <Link to="/dashboard" className="view-all-link">View all in Dashboard</Link>
+          {pages > 1 && <nav className="report-controls" aria-label="Report pages">
+            <button disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
+            {page} of {pages}
+            <button disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</button>
+          </nav>}
         </aside>
 
       </div>

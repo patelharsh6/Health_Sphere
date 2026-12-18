@@ -296,3 +296,25 @@
   .action-buttons-grid { grid-template-columns: 1fr; }
   .meta-details { flex-direction: column; gap: 5px; }
 }
+.report-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 16px 0; }
+.report-controls :is(select, input, button) {
+  max-width: 100%; padding: 9px 12px; background: white; color: #334155;
+  border-radius: 8px; border: 1px solid #cbd5e1; font-size: 14px;
+}
+.report-controls button { cursor: pointer; }
+.report-controls button[aria-pressed=true] { color: white; background: #0f766e; }
+.report-controls button:disabled { opacity: .5; }
+.report-history { width: 100%; font-size: 14px; border-collapse: collapse; }
+.report-history :is(th, td) { text-align: left; padding: 10px 6px; border-bottom: 1px solid #e2e8f0; }
+.report-history tbody tr:last-child { background: #f0fdfa; font-weight: 600; }
+.analysis-page .risk-level-card.null-risk { background: #475569; }
+.analysis-page .risk-level-card.low-risk { background: #0f766e; }
+.analysis-page .risk-level-card.moderate-risk { background: #92400e; }
+.analysis-page .risk-level-card.critical-risk { background: #991b1b; }
+.analysis-page .report-state { color: #92400e; margin-top: 12px; }
+.analysis-page .ind-range { color: #475569; }
+.analysis-page .processing-card { grid-column: 1 / -1; text-align: center; padding: 36px 0; }
+.analysis-page .meta-header h2, .analysis-page .recommendations-card p { overflow-wrap: anywhere; }
+.review-queue { max-height: 380px; overflow-y: auto; }
+.review-queue a { display: grid; gap: 4px; padding: 14px; color: #0f766e; border-bottom: 1px solid #e2e8f0; overflow-wrap: anywhere; }
+.review-queue span { font-size: 14px; color: #475569; }

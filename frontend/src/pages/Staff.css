@@ -1,0 +1,38 @@
+.staff-controls, .staff-feedback {
+  display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+  margin: 16px 0; color: #475569; font-size: 14px;
+}
+.staff-feedback { justify-content: center; min-height: 180px; }
+.staff-controls :is(button, a), .staff-feedback button {
+  display: inline-flex; align-items: center; padding: 9px 12px; border-radius: 9px;
+  color: #0f766e; background: #f0fdfa; border: 1px solid #99f6e4; font: inherit;
+  font-weight: 600; cursor: pointer; text-decoration: none;
+}
+.staff-controls :is(button, a):hover, .staff-controls button[aria-pressed=true] {
+  color: white; background: #0f766e; border-color: #0f766e;
+}
+.staff-controls button:disabled, .staff-dialog button:disabled { opacity: .5; cursor: default; }
+.staff-dialog {
+  width: min(92vw, 510px); max-height: 88vh; margin: auto; padding: 24px;
+  color: #0f172a; background: white; border: 0; border-radius: 18px;
+}
+.staff-dialog::backdrop { background: rgba(15,23,42,.55); }
+.staff-dialog p { margin: 12px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.staff-form { display: grid; gap: 14px; margin: 18px 0; }
+.staff-form label { display: grid; gap: 6px; color: #334155; font-size: 14px; font-weight: 600; }
+.staff-form :is(input, select, textarea), .staff-controls :is(input, select) {
+  min-width: 0; max-width: 100%; padding: 10px; border-radius: 8px; color: #1e293b;
+  background: white; border: 1px solid #cbd5e1; font: inherit; font-weight: 400;
+}
+.staff-form textarea { min-height: 88px; resize: vertical; }
+.staff-form [role=alert] { color: #b91c1c; }
+.admin-page .stats-sub { flex-wrap: wrap; gap: 8px; }
+.admin-page .stats-card { min-width: 0; }
+.dashboard-page .appt-card { flex-wrap: wrap; }
+.dashboard-page .appt-details { overflow-wrap: anywhere; min-width: 120px; }
+.dp-modal-content { max-height: 90vh; overflow-y: auto; }
+@media (max-width: 600px) {
+  .admin-page { padding: 12px; }
+  .admin-page .admin-card { padding: 14px; }
+  .staff-controls input { width: 100%; }
+}

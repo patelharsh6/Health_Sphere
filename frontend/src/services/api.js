@@ -29,7 +29,7 @@ const api = axios.create({
 api.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem('hs_token');
-    if (token) {
+    if (token && !config.headers.Authorization) {
       config.headers.Authorization = `Bearer ${token}`;
     }
     return config;
@@ -41,7 +41,7 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response && error.response.status === 401) {
+    if (error.response?.status === 401 && error.config?.headers?.Authorization === 'Bearer ' + localStorage.getItem('hs_token')) {
       localStorage.removeItem('hs_token');
       localStorage.removeItem('hs_user');
       // Only redirect if not already on login/signup
@@ -64,6 +64,8 @@ api.interceptors.response.use(
 export const authAPI = {
   register: (data) => api.post('/auth/register', data),
   login: (data) => api.post('/auth/login', data),
+  updateAccount: data => api.patch('/auth/account', data),
+  logoutAll: () => api.post('/auth/logout-all'),
   getMe: () => api.get('/auth/me'),
   // The token is passed explicitly: logout clears local storage first, so the
   // request interceptor would otherwise find nothing to attach and the call

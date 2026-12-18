@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useCatalogItem } from './Directory';
+import { useParams, useLocation, Link } from 'react-router-dom';
 import { 
   Pill, Activity, AlertTriangle, ShieldAlert, 
   Info, ChevronDown, ChevronUp, Beaker, 
@@ -25,7 +26,7 @@ const CollapsibleSection = ({ title, icon, children, defaultOpen = true, type = 
           {icon}
           <h2>{title}</h2>
         </div>
-        <button className="toggle-btn">
+        <button type="button" className="toggle-btn" aria-label={title} aria-expanded={isOpen}>
           {isOpen ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
         </button>
       </div>
@@ -36,57 +37,30 @@ const CollapsibleSection = ({ title, icon, children, defaultOpen = true, type = 
 
 const MedicineDetail = () => {
   const { slug } = useParams();
-  const [medicine, setMedicine] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const directory = useLocation().state?.directory;
+  const backTo = "/medicines" + (directory ? "?" + directory : "");
+  const { item: medicine, loading, error, reload } = useCatalogItem(medicineAPI.getBySlug, slug);
 
-  useEffect(() => {
-    const fetchMedicine = async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await medicineAPI.getBySlug(slug);
-        if (res.data.success) {
-          setMedicine(res.data.data);
-        }
-      } catch (err) {
-        setError('Medicine not found.');
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchMedicine();
-  }, [slug]);
-
-  if (loading) {
-    return (
-      <div className="medicine-page" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
-        <Loader size={48} className="spin-icon" style={{ opacity: 0.5, animation: 'spin 2s linear infinite' }} />
-      </div>
-    );
-  }
-
+  if (loading) return <div className="directory-status" role="status"><Loader /> Loading details…</div>;
   if (error || !medicine) {
     return (
-      <div className="medicine-page" style={{ textAlign: 'center', padding: '100px 20px' }}>
-        <AlertTriangle size={64} style={{ color: '#ef4444', marginBottom: '20px' }} />
-        <h1>Medicine Not Found</h1>
-        <p>The medicine you are looking for does not exist or has been removed.</p>
-        <Link to="/medicines" className="btn-primary" style={{ display: 'inline-block', marginTop: '20px', padding: '10px 20px', background: '#3b82f6', color: 'white', borderRadius: '8px', textDecoration: 'none' }}>
-          Back to Medicines
-        </Link>
+      <div className="directory-status" role="alert">
+        <AlertTriangle />
+        <h2>{error === "offline" ? "Could not load details" : "Medicine not found"}</h2>
+        {error === "offline" && <button className="directory-retry" onClick={reload}>Try again</button>}
+        <Link to={backTo}>Back to Medicines</Link>
       </div>
     );
   }
 
   return (
-    <div className="medicine-page">
+    <div key={slug} className="medicine-page">
       
       {/* 1. MEDICINE HEADER */}
       <header className="medicine-hero">
         <div className="hero-container">
           <div className="breadcrumbs">
-            <Link to="/">Home</Link> / <Link to="/medicines">Medicines</Link> / <span>{medicine.name}</span>
+            <Link to="/">Home</Link> / <Link to={backTo}>Medicines</Link> / <span>{medicine.name}</span>
           </div>
           <div className="medicine-badges">
             <span className="badge type-badge">{medicine.type}</span>
@@ -100,7 +74,7 @@ const MedicineDetail = () => {
           <h1>{medicine.name}</h1>
           <p className="generic-name"><strong>Generic Name:</strong> {medicine.genericName}</p>
           <p className="medicine-summary">
-            {medicine.summary}
+            {medicine.summary || medicine.description}
           </p>
         </div>
       </header>
@@ -110,6 +84,12 @@ const MedicineDetail = () => {
         {/* LEFT COLUMN: MAIN CONTENT */}
         <main className="main-content">
           
+          {medicine.summary && medicine.description && medicine.description !== medicine.summary && (
+            <CollapsibleSection title="Overview" icon={<Info size={24} />}>
+              <p>{medicine.description}</p>
+            </CollapsibleSection>
+          )}
+
           {/* 3. USES SECTION */}
           {medicine.uses && medicine.uses.length > 0 && (
             <CollapsibleSection title="Primary Uses" icon={<Activity size={24} />} type="info">
@@ -132,7 +112,7 @@ const MedicineDetail = () => {
           )}
 
           {/* 5. DOSAGE GUIDELINES */}
-          {medicine.dosage && (
+          {medicine.dosage && Object.values(medicine.dosage).some(Boolean) && (
             <CollapsibleSection title="Dosage Guidelines" icon={<Pill size={24} />} type="info">
               <div className="dosage-box">
                 {medicine.dosage.adult && (
@@ -171,7 +151,7 @@ const MedicineDetail = () => {
           )}
 
           {/* 6. SIDE EFFECTS (RED) */}
-          {medicine.sideEffects && (
+          {(medicine.sideEffects?.common?.length > 0 || medicine.sideEffects?.serious?.length > 0) && (
             <CollapsibleSection title="Side Effects" icon={<AlertTriangle size={24} />} type="warning">
               <div className="side-effects-grid">
                 {medicine.sideEffects.common && medicine.sideEffects.common.length > 0 && (
@@ -197,7 +177,7 @@ const MedicineDetail = () => {
           {/* 8. DRUG INTERACTIONS */}
           {medicine.interactions && medicine.interactions.length > 0 && (
             <CollapsibleSection title="Drug Interactions" icon={<Zap size={24} />} type="caution">
-              <p>{medicine.name} can interact with certain substances. Avoid combining with:</p>
+              <p>Listed interactions for {medicine.name}</p>
               <ul className="content-list interaction-list">
                 {medicine.interactions.map((int, i) => (
                   <li key={i}><strong>{int.with}:</strong> {int.effect}</li>
@@ -212,7 +192,7 @@ const MedicineDetail = () => {
         <aside className="sidebar-content">
           
           {/* 2. QUICK INFO */}
-          {medicine.quickInfo && (
+          {medicine.quickInfo && Object.values(medicine.quickInfo).some(Boolean) && (
             <div className="side-panel">
               <h3>Quick Information</h3>
               <ul className="info-list">
@@ -249,42 +229,26 @@ const MedicineDetail = () => {
             </p>
           </div>
 
-          {/* 9. RELATED DISEASES */}
-          {medicine.relatedDiseases && medicine.relatedDiseases.length > 0 && (
+          {medicine.conditions?.length > 0 && (
             <div className="side-panel">
-              <h3>Used in Diseases</h3>
-              {medicine.relatedDiseases.map((dSlug, i) => {
-                const slugStr = typeof dSlug === 'string' ? dSlug : dSlug?.slug || '';
-                const nameStr = typeof dSlug === 'string' 
-                  ? dSlug.replace(/-/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) 
-                  : dSlug?.name || 'Condition';
-                return (
-                  <Link to={`/diseases/${slugStr}`} key={slugStr || i} className="related-link">
-                    <Activity size={16} /> {nameStr}
-                  </Link>
-                );
-              })}
+              <h3>Related conditions</h3>
+              {medicine.conditions.map(item => (
+                <Link to={"/diseases/" + item.slug} key={item.slug} className="related-link">
+                  <Activity size={16} /> {item.name}
+                </Link>
+              ))}
             </div>
           )}
-
-          {/* 10. RELATED MEDICINES */}
-          {medicine.alternatives && medicine.alternatives.length > 0 && (
+          {medicine.alternativeLinks?.length > 0 && (
             <div className="side-panel">
-              <h3>Alternative Medicines</h3>
-              {medicine.alternatives.map((aSlug, i) => {
-                const slugStr = typeof aSlug === 'string' ? aSlug : aSlug?.slug || '';
-                const nameStr = typeof aSlug === 'string' 
-                  ? aSlug.replace(/-/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) 
-                  : aSlug?.name || 'Medicine';
-                return (
-                  <Link to={`/medicines/${slugStr}`} key={slugStr || i} className="related-link">
-                    <Pill size={16} /> {nameStr}
-                  </Link>
-                );
-              })}
+              <h3>Related medicines</h3>
+              {medicine.alternativeLinks.map(item => (
+                <Link to={"/medicines/" + item.slug} key={item.slug} className="related-link">
+                  <Pill size={16} /> {item.name}
+                </Link>
+              ))}
             </div>
           )}
-
         </aside>
       </div>
     </div>

@@ -1,12 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  Activity, Calendar, FileText, Bot, Bell, 
-  Clock, Plus, Upload, TrendingUp, Search,
+  Activity, Calendar, FileText, Bot, RefreshCw,
+  Clock, Plus, Upload, Search,
   Loader
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { patientAPI, appointmentAPI, reportAPI } from '../services/api';
+import { patientAPI } from '../services/api';
 import './PatientDashboard.css';
 
 const ShieldCheck = ({ size }) => (
@@ -20,9 +20,13 @@ const PatientDashboard = () => {
   const { user, isAuthenticated, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const [dashboardData, setDashboardData] = useState(null);
-  const [appointments, setAppointments] = useState([]);
-  const [reports, setReports] = useState([]);
   const [loading, setLoading] = useState(true);
+
+  const [refresh, setRefresh] = useState(0);
+  const reload = () => {
+    setLoading(true);
+    setRefresh(value => value + 1);
+  };
 
   useEffect(() => {
     if (authLoading) return;
@@ -30,37 +34,23 @@ const PatientDashboard = () => {
       navigate('/login');
       return;
     }
-    fetchDashboardData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAuthenticated, authLoading]);
-
-  const fetchDashboardData = async () => {
-    try {
-      setLoading(true);
-      
-      // Fetch dashboard summary
-      const dashRes = await patientAPI.getDashboard();
-      if (dashRes.data.success) {
-        setDashboardData(dashRes.data.data);
-      }
-
-      // Fetch upcoming appointments
-      const aptRes = await appointmentAPI.getMyAppointments({ status: 'confirmed', limit: 3 });
-      if (aptRes.data.success) {
-        setAppointments(aptRes.data.data);
-      }
-
-      // Fetch recent reports
-      const repRes = await reportAPI.getMyReports({ limit: 3 });
-      if (repRes.data.success) {
-        setReports(repRes.data.data);
-      }
-    } catch (error) {
-      console.error('Failed to load dashboard:', error);
-    } finally {
-      setLoading(false);
+    if (user?.role !== 'patient') {
+      navigate(user?.role === 'doctor' ? '/doc-dashboard' : '/admin/dashboard', { replace: true });
+      return;
     }
-  };
+    let current = true;
+    patientAPI.getDashboard().then(({ data }) => {
+      const summary = data.data;
+      if (current) setDashboardData(data.success && summary?.stats &&
+        Array.isArray(summary.visits) && Array.isArray(summary.completedVisits) &&
+        Array.isArray(summary.recentReports) ? summary : null);
+    }).catch(() => {
+      if (current) setDashboardData(null);
+    }).finally(() => {
+      if (current) setLoading(false);
+    });
+    return () => { current = false; };
+  }, [isAuthenticated, authLoading, user?.role, navigate, refresh]);
 
   if (loading) {
     return (
@@ -75,20 +65,43 @@ const PatientDashboard = () => {
 
   const firstName = user?.fullName?.split(' ')[0] || 'User';
   const initials = user?.fullName?.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'U';
-  const stats = dashboardData?.stats || {};
-  const riskAssessment = dashboardData?.riskAssessment || {};
+  if (!dashboardData) {
+    return (
+      <main className="dashboard-main" role="alert">
+        <h2>We couldn’t load your dashboard</h2>
+        <p>Check your connection and try again.</p>
+        <button className="btn-primary" onClick={reload}>Try again</button>
+      </main>
+    );
+  }
+
+  const { stats, visits: appointments, completedVisits, recentReports } = dashboardData;
+  const reports = recentReports.slice(0, 3);
+  const latest = reports[0];
+  const level = latest?.status === 'analyzed' && latest.aiAnalysis?.parametersFound > 0
+    ? latest.aiAnalysis.riskLevel : null;
+  const timeline = [
+    ...completedVisits.map(visit => ({
+      id: visit._id, title: 'Completed consultation', detail: visit.doctor?.fullName,
+      date: visit.date, at: Date.parse(visit.date.slice(0, 10) + 'T' + visit.time + ':00+05:30'),
+    })),
+    ...reports.map(report => ({
+      id: report._id, title: 'Lab report uploaded', detail: report.title,
+      date: report.uploadDate, at: Date.parse(report.uploadDate),
+    })),
+  ].sort((a, b) => b.at - a.at).slice(0, 3);
 
   // Format date helper
   const formatDate = (dateStr) => {
     const d = new Date(dateStr);
-    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    return d.toLocaleDateString('en-US', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric', year: 'numeric' });
   };
 
   const getMonthDay = (dateStr) => {
     const d = new Date(dateStr);
     return {
-      month: d.toLocaleDateString('en-US', { month: 'short' }).toUpperCase(),
-      day: d.getDate()
+      month: d.toLocaleDateString('en-US', { timeZone: 'Asia/Kolkata', month: 'short' }).toUpperCase(),
+      day: d.getUTCDate()
     };
   };
 
@@ -101,13 +114,13 @@ const PatientDashboard = () => {
           <div className="avatar-large">{initials}</div>
           <div className="profile-info">
             <h3>{user?.fullName || 'Patient'}</h3>
-            <span>Patient ID: {user?.id?.slice(-6).toUpperCase() || 'N/A'}</span>
+            <span>Patient ID: {(user?.id || user?._id)?.slice(-6).toUpperCase() || 'N/A'}</span>
           </div>
         </div>
         
         <nav className="sidebar-nav">
           <Link to="/dashboard" className="nav-item active"><Activity size={20} /> Overview</Link>
-          <Link to="/appointments" className="nav-item"><Calendar size={20} /> Appointments</Link>
+          <Link to="/my-appointments" className="nav-item"><Calendar size={20} /> Appointments</Link>
           <Link to="/upload" className="nav-item"><FileText size={20} /> Lab Reports</Link>
           <Link to="/symptoms" className="nav-item"><Search size={20} /> Symptom Checker</Link>
           <Link to="/ai-assistant" className="nav-item ai-nav"><Bot size={20} /> AI Assistant</Link>
@@ -124,9 +137,8 @@ const PatientDashboard = () => {
             <p>Here is an overview of your health activity.</p>
           </div>
           <div className="header-actions">
-            <button className="icon-btn notification-btn">
-              <Bell size={20} />
-              <span className="notify-dot"></span>
+            <button className="icon-btn notification-btn" aria-label="Refresh dashboard" onClick={reload}>
+              <RefreshCw size={20} />
             </button>
           </div>
         </header>
@@ -177,9 +189,9 @@ const PatientDashboard = () => {
           <div className="summary-card">
             <div className="summary-icon green"><ShieldCheck size={20} /></div>
             <div className="summary-info">
-              <h3>Overall Risk</h3>
-              <p className={`summary-value text-${riskAssessment.level === 'Low' ? 'green' : riskAssessment.level === 'Moderate' ? 'yellow' : 'red'}`}>
-                {riskAssessment.level || 'Low'}
+              <h3>Latest report risk</h3>
+              <p className="summary-value">
+                {level ? level.charAt(0).toUpperCase() + level.slice(1) : 'N/A'}
               </p>
             </div>
           </div>
@@ -190,30 +202,6 @@ const PatientDashboard = () => {
           {/* LEFT COLUMN */}
           <div className="col-left">
             
-            {/* AI HEALTH INSIGHTS */}
-            {riskAssessment.insights && (
-              <div className="dash-panel ai-insight-panel">
-                <div className="panel-header">
-                  <div className="header-title">
-                    <Bot size={20} className="text-teal" />
-                    <h2>AI Health Insights</h2>
-                  </div>
-                  <span className={`risk-badge badge-${riskAssessment.level === 'Low' ? 'green' : 'yellow'}`}>
-                    {riskAssessment.level || 'Low'} Attention
-                  </span>
-                </div>
-                <div className="insight-content">
-                  <p><strong>Observation:</strong> {riskAssessment.insights}</p>
-                  {riskAssessment.recommendations && riskAssessment.recommendations.length > 0 && (
-                    <div className="recommendation-box">
-                      <TrendingUp size={16} className="text-yellow" />
-                      <p><strong>Recommendation:</strong> {riskAssessment.recommendations[0]}</p>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
             {/* UPCOMING APPOINTMENTS */}
             <div className="dash-panel">
               <div className="panel-header">
@@ -234,7 +222,7 @@ const PatientDashboard = () => {
                         <h4>{doctorName}</h4>
                         <p>{apt.reason || 'General Consultation'}</p>
                         <div className="appt-time">
-                          <Clock size={14} /> {apt.time}
+                          <Clock size={14} /> {apt.time} IST
                         </div>
                       </div>
                       <div className="appt-actions">
@@ -270,11 +258,11 @@ const PatientDashboard = () => {
                   <div key={report._id} className="report-item">
                     <div className="report-icon"><FileText size={20} /></div>
                     <div className="report-info">
-                      <h4>{report.title}</h4>
+                      <h4><Link to={`/analysis/${report._id}`}>{report.title}</Link></h4>
                       <p>Uploaded: {formatDate(report.uploadDate)}</p>
                     </div>
-                    <span className={`status-badge ${report.aiAnalysis?.summary ? 'status-analyzed' : 'status-pending'}`}>
-                      {report.aiAnalysis?.summary ? 'Analyzed' : 'Pending AI'}
+                    <span className={`status-badge ${report.status === 'analyzed' ? 'status-analyzed' : 'status-pending'}`}>
+                      {report.status}
                     </span>
                   </div>
                 )) : (
@@ -295,27 +283,17 @@ const PatientDashboard = () => {
                 <h2>Health Timeline</h2>
               </div>
               <div className="timeline-container">
-                {appointments.slice(0, 2).map((apt, idx) => (
-                  <div key={apt._id} className="timeline-item">
-                    <div className={`timeline-dot dot-${idx === 0 ? 'blue' : 'purple'}`}></div>
+                {timeline.map(event => (
+                  <div key={event.id} className="timeline-item">
+                    <div className="timeline-dot dot-teal" />
                     <div className="timeline-content">
-                      <h4>Doctor Consultation</h4>
-                      <p>{apt.doctor?.fullName || 'Doctor'} • {apt.reason || 'Consultation'}</p>
-                      <span className="time-date">{formatDate(apt.date)}</span>
+                      <h4>{event.title}</h4>
+                      <p>{event.detail}</p>
+                      <span className="time-date">{formatDate(event.date)}</span>
                     </div>
                   </div>
                 ))}
-                {reports.slice(0, 1).map(report => (
-                  <div key={report._id} className="timeline-item">
-                    <div className="timeline-dot dot-teal"></div>
-                    <div className="timeline-content">
-                      <h4>Lab Report Uploaded</h4>
-                      <p>{report.title}</p>
-                      <span className="time-date">{formatDate(report.uploadDate)}</span>
-                    </div>
-                  </div>
-                ))}
-                {appointments.length === 0 && reports.length === 0 && (
+                {timeline.length === 0 && (
                   <div style={{ textAlign: 'center', padding: '24px', color: '#94a3b8' }}>
                     <p>No health activity yet</p>
                   </div>

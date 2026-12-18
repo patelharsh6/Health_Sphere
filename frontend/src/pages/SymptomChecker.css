@@ -434,3 +434,10 @@
   .symptom-header h1 { font-size: 26px; }
   .book-btn-small { display: none; /* Hide on very small screens to save space */ }
 }
+.symptom-page .sym-remove { display: inline-flex; padding: 4px; background: none; border: none; cursor: pointer; color: inherit; }
+.symptom-page .sym-clear { border: 0; background: none; color: #0f766e; font-weight: 600; cursor: pointer; padding: 12px; }
+.symptom-page .learn-more-link { display: block; margin-top: 10px; }
+.symptom-page .sym-error { color: #b91c1c; }
+.symptom-page .form-card p, .symptom-page .predictions-list p { line-height: 1.55; margin: 8px 0 14px; color: #475569; }
+.symptom-page .risk-red a { display: inline-block; margin-top: 10px; color: inherit; font-weight: bold; }
+.symptom-page .symptom-tag, .symptom-page .prediction-item { overflow-wrap: anywhere; max-width: 100%; }

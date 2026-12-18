@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useDirectory, DirectoryTools, DirectoryPages } from './Directory';
 import {
   Search, Pill, AlertTriangle, ArrowRight,
   ChevronRight, Loader
@@ -23,58 +23,12 @@ const getCategoryColor = (cat) => {
 };
 
 const MedicineListing = () => {
-  const [searchTerm, setSearchTerm] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [activeCategory, setActiveCategory] = useState('All');
-  const [showPrescription, setShowPrescription] = useState('all'); // all | otc | prescription
-  
-  const [medicines, setMedicines] = useState([]);
-  const [categories, setCategories] = useState(['All']);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    const handler = setTimeout(() => {
-      setDebouncedSearch(searchTerm);
-    }, 500);
-    return () => clearTimeout(handler);
-  }, [searchTerm]);
-
-  useEffect(() => {
-    const fetchCategories = async () => {
-      try {
-        const res = await medicineAPI.getCategories();
-        if (res.data.success) {
-          setCategories(['All', ...res.data.data]);
-        }
-      } catch (err) {
-        console.error('Error fetching categories', err);
-      }
-    };
-    fetchCategories();
-  }, []);
-
-  useEffect(() => {
-    const fetchMedicines = async () => {
-      setLoading(true);
-      try {
-        const res = await medicineAPI.getAll({
-          search: debouncedSearch || undefined,
-          category: activeCategory,
-          prescriptionRequired: showPrescription,
-          limit: 50 // Fetch enough for the listing
-        });
-        if (res.data.success) {
-          setMedicines(res.data.data);
-        }
-      } catch (err) {
-        setError('Failed to fetch medicines.');
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchMedicines();
-  }, [debouncedSearch, activeCategory, showPrescription]);
+  const list = useDirectory(medicineAPI.getAll, medicineAPI.getCategories);
+  const { items: medicines, loading, error } = list;
+  const categories = ["All", ...(list.options?.categories || [])];
+  const activeCategory = list.get("category", "All");
+  const searchTerm = list.get("search");
+  const showPrescription = list.get('prescriptionRequired', 'all');
 
   return (
     <div className="medicine-listing-page">
@@ -91,9 +45,10 @@ const MedicineListing = () => {
             <Search size={20} className="ml-search-icon" />
             <input
               type="text"
-              placeholder="Search medicines, drugs..."
+              aria-label="Search medicines" maxLength={100}
+              placeholder="Medicine, generic name or use"
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              onChange={(e) => list.change('search', e.target.value)}
             />
           </div>
         </div>
@@ -118,7 +73,7 @@ const MedicineListing = () => {
                 <button
                   key={cat}
                   className={`ml-cat-btn ${activeCategory === cat ? 'active' : ''}`}
-                  onClick={() => setActiveCategory(cat)}
+                  aria-pressed={activeCategory === cat} onClick={() => list.change('category', cat)}
                 >
                   {cat}
                 </button>
@@ -128,19 +83,19 @@ const MedicineListing = () => {
             <div className="ml-type-filter">
               <button
                 className={`ml-type-btn ${showPrescription === 'all' ? 'active' : ''}`}
-                onClick={() => setShowPrescription('all')}
+                aria-pressed={showPrescription === 'all'} onClick={() => list.change('prescriptionRequired', 'all')}
               >
                 All
               </button>
               <button
                 className={`ml-type-btn ${showPrescription === 'otc' ? 'active' : ''}`}
-                onClick={() => setShowPrescription('otc')}
+                aria-pressed={showPrescription === 'otc'} onClick={() => list.change('prescriptionRequired', 'otc')}
               >
                 OTC
               </button>
               <button
                 className={`ml-type-btn ${showPrescription === 'prescription' ? 'active' : ''}`}
-                onClick={() => setShowPrescription('prescription')}
+                aria-pressed={showPrescription === 'prescription'} onClick={() => list.change('prescriptionRequired', 'prescription')}
               >
                 Rx Only
               </button>
@@ -152,8 +107,14 @@ const MedicineListing = () => {
       {/* RESULTS */}
       <section className="ml-results">
         <div className="ml-container">
+          <DirectoryTools list={list}>
+            <select aria-label="Medicine type" value={list.get("type")} onChange={e => list.change("type", e.target.value)}>
+              <option value="">All types</option>
+              {list.options?.types?.map(type => <option key={type}>{type}</option>)}
+            </select>
+          </DirectoryTools>
           <div className="ml-results-header">
-            <h2>{loading ? 'Loading...' : `${medicines.length} Medicines`}</h2>
+            <h2>{loading ? 'Loading...' : `${list.count} Medicines`}</h2>
           </div>
 
           {loading ? (
@@ -167,6 +128,7 @@ const MedicineListing = () => {
               <AlertTriangle size={48} style={{ opacity: 0.5, color: '#ef4444' }} />
               <h3>Error</h3>
               <p>{error}</p>
+              <button className="directory-retry" onClick={list.reload}>Try again</button>
             </div>
           ) : medicines.length === 0 ? (
             <div className="ml-empty">
@@ -179,6 +141,7 @@ const MedicineListing = () => {
               {medicines.map(med => (
                 <Link
                   to={`/medicines/${med.slug}`}
+                  state={{ directory: list.search }}
                   key={med._id}
                   className="ml-card"
                 >
@@ -197,10 +160,11 @@ const MedicineListing = () => {
                   </div>
 
                   <h3 className="ml-card-name">{med.name}</h3>
+                  {med.genericName && med.genericName !== med.name && <p className="generic-label">{med.genericName}</p>}
                   <p className="ml-card-cat" style={{ color: getCategoryColor(med.category) }}>
                     {med.category}
                   </p>
-                  <p className="ml-card-desc">{med.description?.substring(0, 90)}...</p>
+                  <p className="ml-card-desc">{med.summary || med.description}</p>
 
                   <div className="ml-uses">
                     {med.uses?.slice(0, 3).map((u, i) => (
@@ -215,6 +179,7 @@ const MedicineListing = () => {
               ))}
             </div>
           )}
+          <DirectoryPages list={list} />
         </div>
       </section>
 
